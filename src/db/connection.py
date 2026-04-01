@@ -1,0 +1,26 @@
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+DB_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "interview_pro.db"
+SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
+
+
+def get_connection(db_path: str | Path | None = None) -> sqlite3.Connection:
+    """Get a SQLite connection, creating the DB and tables if needed."""
+    path = Path(db_path) if db_path else DB_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path))
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def init_db(db_path: str | Path | None = None) -> None:
+    """Create tables from schema.sql if they don't exist."""
+    conn = get_connection(db_path)
+    schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
+    conn.executescript(schema_sql)
+    conn.close()

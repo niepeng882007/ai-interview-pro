@@ -1,0 +1,273 @@
+import { AnimatePresence, motion } from "framer-motion";
+import { Send, User, Zap } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { InterviewMessage, Stage } from "../types";
+import { TransitionCard } from "./TransitionCard";
+
+const STAGE_ACCENT: Record<string, string> = {
+  stage_a: "border-l-indigo-500",
+  stage_b: "border-l-violet-500",
+  stage_c: "border-l-rose-500",
+};
+
+const STAGE_BG: Record<string, string> = {
+  stage_a: "bg-indigo-50 dark:bg-indigo-950/30",
+  stage_b: "bg-violet-50 dark:bg-violet-950/30",
+  stage_c: "bg-rose-50 dark:bg-rose-950/30",
+};
+
+const STAGE_AVATAR: Record<string, string> = {
+  stage_a: "from-indigo-500 to-indigo-600",
+  stage_b: "from-violet-500 to-violet-600",
+  stage_c: "from-rose-500 to-rose-600",
+};
+
+interface TimerState {
+  elapsed: number;
+  level: "normal" | "warning" | "danger" | "critical";
+  text: string;
+}
+
+const TIMER_THRESHOLDS: Record<string, [number, number, number]> = {
+  stage_a: [60, 120, 180],
+  stage_b: [45, 90, 150],
+  stage_c: [30, 60, 120],
+};
+
+function getTimerState(elapsed: number, stage: Stage): TimerState {
+  const [warn, danger, critical] = TIMER_THRESHOLDS[stage] ?? [60, 120, 180];
+  if (elapsed >= critical) return { elapsed, level: "critical", text: "面试官似乎在记录什么..." };
+  if (elapsed >= danger) return { elapsed, level: "danger", text: "面试官似乎在记录什么..." };
+  if (elapsed >= warn) return { elapsed, level: "warning", text: "面试官在等待你的回答..." };
+  return { elapsed, level: "normal", text: "" };
+}
+
+const TIMER_COLORS = {
+  normal: "bg-slate-300 dark:bg-slate-600",
+  warning: "bg-amber-400 dark:bg-amber-500",
+  danger: "bg-red-400 dark:bg-red-500",
+  critical: "bg-red-500 dark:bg-red-400 animate-pulse",
+};
+
+interface Props {
+  messages: InterviewMessage[];
+  currentStage: Stage;
+  isInterviewActive: boolean;
+  onSendMessage: (msg: string) => void;
+  isThinking: boolean;
+  transition?: import("../types").TransitionData | null;
+}
+
+export function ChatArea({ messages, currentStage, isInterviewActive, onSendMessage, isThinking, transition }: Props) {
+  const [input, setInput] = useState("");
+  const [timerStart, setTimerStart] = useState(() => Date.now());
+  const [timer, setTimer] = useState<TimerState>({ elapsed: 0, level: "normal", text: "" });
+
+  // Reset timer when new interviewer message arrives
+  const lastInterviewerIdx = messages.findLastIndex((m) => m.role === "interviewer");
+  useEffect(() => {
+    setTimerStart(Date.now());
+  }, [lastInterviewerIdx]);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Timer tick
+  useEffect(() => {
+    if (!isInterviewActive) return;
+    const id = setInterval(() => {
+      const elapsed = (Date.now() - timerStart) / 1000;
+      setTimer(getTimerState(elapsed, currentStage));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [timerStart, currentStage, isInterviewActive]);
+
+  // Auto-scroll
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [messages.length, isThinking]);
+
+  const handleSend = () => {
+    const trimmed = input.trim();
+    if (!trimmed) return;
+    onSendMessage(trimmed);
+    setInput("");
+  };
+
+  return (
+    <div className="flex h-full flex-col">
+      {/* Messages */}
+      <div ref={scrollRef} className="relative flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+        {/* Top fade */}
+        <div className="pointer-events-none sticky top-0 -mt-4 h-6 bg-gradient-to-b from-surface to-transparent" />
+
+        <AnimatePresence initial={false}>
+          {messages.map((msg, i) => (
+            <MessageBubble key={i} message={msg} index={i} />
+          ))}
+        </AnimatePresence>
+
+        {/* Thinking indicator */}
+        <AnimatePresence>
+          {isThinking && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              className="mt-3 flex items-center gap-3"
+            >
+              <div className={`flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br ${STAGE_AVATAR[currentStage] ?? STAGE_AVATAR.stage_a}`}>
+                <Zap size={14} className="text-white" />
+              </div>
+              <div className={`flex items-center gap-1.5 rounded-2xl px-4 py-3 ${STAGE_BG[currentStage] ?? ""}`}>
+                {[0, 1, 2].map((dot) => (
+                  <motion.span
+                    key={dot}
+                    className="h-2 w-2 rounded-full bg-current opacity-40"
+                    animate={{ opacity: [0.4, 1, 0.4], scale: [0.8, 1, 0.8] }}
+                    transition={{
+                      duration: currentStage === "stage_c" ? 0.7 : currentStage === "stage_b" ? 1.0 : 1.4,
+                      repeat: Infinity,
+                      delay: dot * 0.15,
+                    }}
+                  />
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Transition card (inline) */}
+        {transition && <TransitionCard data={transition} />}
+
+        {/* Bottom spacer */}
+        <div className="h-2" />
+      </div>
+
+      {/* Timer bar + Input */}
+      {isInterviewActive && (
+        <div className="border-t border-slate-100 bg-surface-raised px-4 pb-4 pt-2 sm:px-6 dark:border-slate-800">
+          {/* Timer */}
+          <div className="mb-2">
+            <div className="h-0.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+              <motion.div
+                className={`h-full rounded-full transition-colors duration-500 ${TIMER_COLORS[timer.level]}`}
+                animate={{ width: `${Math.min((timer.elapsed / 180) * 100, 100)}%` }}
+              />
+            </div>
+            <AnimatePresence>
+              {timer.text && (
+                <motion.p
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className="mt-1 text-xs italic text-slate-400"
+                >
+                  {timer.text}
+                </motion.p>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* Input */}
+          <div className="flex items-end gap-2">
+            <textarea
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSend();
+                }
+              }}
+              placeholder="输入你的回答..."
+              rows={2}
+              className="flex-1 resize-none rounded-2xl border border-slate-200 bg-white px-4 py-3
+                text-sm text-slate-800 placeholder-slate-400 transition-all
+                focus:border-interview focus:outline-none focus:ring-2 focus:ring-interview/20
+                dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            />
+            <motion.button
+              onClick={handleSend}
+              disabled={!input.trim()}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl
+                bg-interview text-white shadow-sm transition-all
+                disabled:opacity-40 disabled:shadow-none"
+              whileTap={{ scale: 0.92 }}
+            >
+              <Send size={18} />
+            </motion.button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MessageBubble({ message, index }: { message: InterviewMessage; index: number }) {
+  const isInterviewer = message.role === "interviewer";
+  const isCandidate = message.role === "candidate";
+
+  if (message.role === "system") {
+    return (
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        className="py-2 text-center text-xs text-slate-400 italic"
+      >
+        {message.content}
+      </motion.div>
+    );
+  }
+
+  const stageAccent = STAGE_ACCENT[message.stage] ?? "border-l-indigo-500";
+  const stageBg = STAGE_BG[message.stage] ?? "";
+  const stageAvatar = STAGE_AVATAR[message.stage] ?? STAGE_AVATAR.stage_a;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, x: isInterviewer ? -20 : 20, y: 8 }}
+      animate={{ opacity: 1, x: 0, y: 0 }}
+      transition={{ type: "spring", stiffness: 400, damping: 25, delay: index * 0.02 }}
+      className={`mb-3 flex items-start gap-3 ${isCandidate ? "flex-row-reverse" : ""}`}
+    >
+      {/* Avatar */}
+      {isInterviewer && (
+        <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${stageAvatar} shadow-sm`}>
+          <Zap size={14} className="text-white" />
+        </div>
+      )}
+      {isCandidate && (
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-200 dark:bg-slate-700">
+          <User size={14} className="text-slate-500 dark:text-slate-400" />
+        </div>
+      )}
+
+      {/* Bubble */}
+      <div
+        className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed
+          ${
+            isInterviewer
+              ? `border-l-[3px] ${stageAccent} ${stageBg} ${message.isFollowUp ? "border-l-red-500 dark:border-l-red-400" : ""}`
+              : "bg-surface-raised border border-slate-100 dark:border-slate-800"
+          }`}
+      >
+        {/* Label */}
+        <p
+          className={`mb-1 text-xs font-semibold ${
+            isInterviewer
+              ? "text-interview dark:text-interview"
+              : "text-slate-400 dark:text-slate-500"
+          }`}
+        >
+          {isInterviewer ? "面试官" : "你"}
+          {message.isFollowUp && (
+            <span className="ml-1.5 text-[10px] font-medium text-red-400">追问</span>
+          )}
+        </p>
+        {/* Content */}
+        <p className="whitespace-pre-wrap text-slate-700 dark:text-slate-200">
+          {message.content}
+        </p>
+      </div>
+    </motion.div>
+  );
+}

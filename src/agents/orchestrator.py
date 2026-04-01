@@ -1,0 +1,207 @@
+from __future__ import annotations
+
+import json
+import logging
+
+from src.context.static import build_resume_context
+from src.context.window import get_sliding_window, get_stage_messages
+from src.llm.client import LLMClient
+from src.models.evaluation import OverallScore, StageEvaluation
+from src.models.state import (
+    STAGE_ORDER,
+    InterviewState,
+    StageEnum,
+    StageSummary,
+)
+from src.prompts import loader
+
+logger = logging.getLogger(__name__)
+
+STAGE_LABELS = {
+    StageEnum.STAGE_A: "Stage A - 深挖验证",
+    StageEnum.STAGE_B: "Stage B - 场景考察",
+    StageEnum.STAGE_C: "Stage C - 难点与反思",
+}
+
+
+def orchestrator_node(state: InterviewState) -> dict:
+    """Agent C: evaluate whether to transition to the next stage."""
+    client = LLMClient(agent_name="orchestrator")
+    current_stage = state["current_stage"]
+    stage_turn_count = state.get("stage_turn_count", 0)
+    topics_covered = state.get("topics_covered", {}).get(current_stage.value, {})
+
+    window = get_sliding_window(state.get("messages", []))
+
+    system_prompt = loader.render(
+        "orchestrator_eval.j2",
+        current_stage=current_stage.value,
+        current_stage_label=STAGE_LABELS.get(current_stage, str(current_stage)),
+        stage_turn_count=stage_turn_count,
+        topics_covered=topics_covered,
+        sliding_window=[
+            {"role": m["role"], "content": m["content"]} for m in window
+        ],
+        window_size=len(window),
+    )
+
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": "请评估当前阶段是否应该流转到下一阶段。"},
+    ]
+
+    raw = client.complete(messages, json_mode=True)
+    assert isinstance(raw, str)
+
+    try:
+        result = json.loads(raw)
+    except json.JSONDecodeError:
+        logger.warning("Orchestrator returned invalid JSON, defaulting to no transition")
+        result = {"should_transition": False, "new_topics_identified": []}
+
+    should_transition = result.get("should_transition", False)
+
+    # Enforce hard floors/ceilings
+    if stage_turn_count < 3:
+        should_transition = False
+    elif stage_turn_count >= 10:
+        should_transition = True
+
+    # Merge new topics
+    updated_topics = dict(state.get("topics_covered", {}))
+    stage_topics = dict(updated_topics.get(current_stage.value, {}))
+    for topic_str in result.get("new_topics_identified", []):
+        if ":" in topic_str:
+            topic, aspect = topic_str.split(":", 1)
+            stage_topics.setdefault(topic.strip(), [])
+            if aspect.strip() not in stage_topics[topic.strip()]:
+                stage_topics[topic.strip()].append(aspect.strip())
+        else:
+            stage_topics.setdefault(topic_str.strip(), [])
+    updated_topics[current_stage.value] = stage_topics
+
+    # Capture transition evaluation dimensions for UI transparency
+    orchestrator_eval = {
+        "depth_saturation": result.get("depth_saturation", 0),
+        "coverage_breadth": result.get("coverage_breadth", 0),
+        "diminishing_returns": result.get("diminishing_returns", 0),
+        "composite_score": result.get("composite_score", 0),
+        "reasoning": result.get("reasoning", ""),
+    }
+
+    return {
+        "should_transition": should_transition,
+        "topics_covered": updated_topics,
+        "last_orchestrator_eval": orchestrator_eval,
+    }
+
+
+def stage_transition_node(state: InterviewState) -> dict:
+    """Agent C: generate stage summary + evaluation, advance to next stage."""
+    client = LLMClient(agent_name="orchestrator")
+    current_stage = state["current_stage"]
+
+    # Get messages for the completed stage
+    stage_msgs = get_stage_messages(state.get("messages", []), current_stage)
+    stage_conversation = [
+        {
+            "role": msg.role if hasattr(msg, "role") else msg.get("role"),
+            "content": msg.content if hasattr(msg, "content") else msg.get("content", ""),
+        }
+        for msg in stage_msgs
+    ]
+
+    resume_context = build_resume_context(
+        state["resume"], state["entry_project"]
+    )
+
+    # Generate summary
+    system_prompt = loader.render(
+        "orchestrator_summary.j2",
+        completed_stage_label=STAGE_LABELS.get(current_stage, str(current_stage)),
+        stage_conversation=stage_conversation,
+        resume_context=resume_context,
+    )
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": "请生成该阶段的评估摘要。"},
+    ]
+
+    raw = client.complete(messages, json_mode=True)
+    assert isinstance(raw, str)
+
+    try:
+        summary_data = json.loads(raw)
+    except json.JSONDecodeError:
+        logger.warning("Stage summary parse failed, using defaults")
+        summary_data = {
+            "summary_text": "阶段评估生成失败",
+            "key_findings": [],
+            "topics_assessed": [],
+            "scoring_breakdown": {},
+            "specific_feedback": "",
+        }
+
+    stage_summary = StageSummary(
+        stage=current_stage,
+        summary_text=summary_data.get("summary_text", ""),
+        key_findings=summary_data.get("key_findings", []),
+        topics_assessed=summary_data.get("topics_assessed", []),
+    )
+
+    # Build StageEvaluation
+    scoring = summary_data.get("scoring_breakdown", {})
+    stage_eval = StageEvaluation(
+        stage=current_stage,
+        technical_depth=scoring.get("technical_depth", 5),
+        communication_clarity=scoring.get("communication_clarity", 5),
+        logical_reasoning=scoring.get("logical_reasoning", 5),
+        practical_experience=scoring.get("practical_experience", 5),
+        specific_feedback=summary_data.get("specific_feedback", ""),
+        topics_examined=summary_data.get("topics_assessed", []),
+    )
+
+    # Advance stage
+    current_idx = STAGE_ORDER.index(current_stage)
+    if current_idx + 1 < len(STAGE_ORDER):
+        next_stage = STAGE_ORDER[current_idx + 1]
+        interview_finished = False
+    else:
+        next_stage = StageEnum.FINISHED
+        interview_finished = True
+
+    summaries = list(state.get("stage_summaries", []))
+    summaries.append(stage_summary.model_dump())
+
+    return {
+        "current_stage": next_stage,
+        "stage_turn_count": 0,
+        "stage_summaries": summaries,
+        "stage_evaluation": stage_eval.model_dump(),
+        "should_transition": False,
+        "interview_finished": interview_finished,
+    }
+
+
+def final_summary_node(state: InterviewState) -> dict:
+    """Agent C: generate final overall assessment."""
+    client = LLMClient(agent_name="orchestrator")
+
+    resume_context = build_resume_context(
+        state["resume"], state["entry_project"]
+    )
+
+    system_prompt = loader.render(
+        "orchestrator_final.j2",
+        stage_summaries=state.get("stage_summaries", []),
+        target_role=state["resume"].get("target_role", ""),
+        resume_context=resume_context,
+    )
+
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": "请生成最终评估报告。"},
+    ]
+
+    overall = client.complete_structured(messages, OverallScore)
+    return {"final_evaluation": overall.model_dump()}

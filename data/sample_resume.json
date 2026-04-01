@@ -1,0 +1,54 @@
+{
+  "name": "张三",
+  "target_role": "高级后端工程师",
+  "years_of_experience": 5,
+  "skills": [
+    {"name": "Java", "proficiency": "expert"},
+    {"name": "Spring Boot", "proficiency": "expert"},
+    {"name": "Redis", "proficiency": "proficient"},
+    {"name": "Kafka", "proficiency": "proficient"},
+    {"name": "MySQL", "proficiency": "expert"},
+    {"name": "Kubernetes", "proficiency": "familiar"},
+    {"name": "Python", "proficiency": "familiar"}
+  ],
+  "work_experience": [
+    {
+      "company": "某互联网大厂",
+      "title": "后端工程师",
+      "duration": "2021.06 - 至今",
+      "projects": [
+        {
+          "name": "分布式缓存中间件平台",
+          "role": "核心开发",
+          "duration": "2022.03 - 2023.06",
+          "tech_stack": ["Java", "Redis Cluster", "Kafka", "Prometheus"],
+          "description": "负责公司统一缓存平台的设计与开发，支撑日均 10 亿级缓存请求",
+          "highlights": [
+            "设计并实现了多级缓存架构（本地缓存 + Redis），降低 Redis 集群压力 40%",
+            "开发了缓存热 key 自动发现与分散机制，解决热点问题"
+          ],
+          "challenges": [
+            "Redis 大规模集群的数据一致性保障",
+            "缓存穿透与雪崩的防御策略"
+          ]
+        },
+        {
+          "name": "订单系统重构",
+          "role": "技术负责人",
+          "duration": "2023.07 - 2024.03",
+          "tech_stack": ["Java", "Spring Boot", "MySQL", "RocketMQ", "Elasticsearch"],
+          "description": "主导订单系统从单体架构到微服务架构的重构，日均处理 500 万笔订单",
+          "highlights": [
+            "设计了基于 Saga 模式的分布式事务方案，保障订单数据最终一致性",
+            "引入读写分离与分库分表方案，数据库查询性能提升 3 倍"
+          ],
+          "challenges": [
+            "微服务拆分过程中的数据迁移与双写一致性",
+            "高并发场景下的库存超卖防控"
+          ]
+        }
+      ]
+    }
+  ],
+  "education": "某985大学 计算机科学与技术 硕士 2019-2021"
+}

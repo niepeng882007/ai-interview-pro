@@ -1,0 +1,20 @@
+[project]
+name = "ai-interview-pro"
+version = "0.1.0"
+description = "AI-powered technical interview system with multi-agent orchestration"
+requires-python = ">=3.11"
+dependencies = [
+    "langgraph>=1.1.0",
+    "litellm>=1.60.0",
+    "streamlit>=1.42.0",
+    "pydantic>=2.10.0",
+    "python-dotenv>=1.0.0",
+    "jinja2>=3.1.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]

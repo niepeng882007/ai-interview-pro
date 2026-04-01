@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.env
+*.db
+data/*.db
+data/*.db-shm
+data/*.db-wal
+.venv/
+dist/
+*.egg-info/
+.streamlit/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/

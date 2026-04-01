@@ -1,0 +1,138 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ===== Light theme (default) ===== */
+:root {
+  --surface: #f8faff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #f0f2f8;
+
+  --interview-accent: #4f46e5;
+  --interview-surface: #eef2ff;
+  --interview-muted: #c7d2fe;
+  --interview-accent-glow: rgba(79, 70, 229, 0.2);
+
+  --coach-accent: #059669;
+  --coach-surface: #ecfdf5;
+  --coach-muted: #a7f3d0;
+  --coach-accent-glow: rgba(5, 150, 105, 0.25);
+
+  --timer-normal: #94a3b8;
+  --timer-warning: #f59e0b;
+  --timer-danger: #ef4444;
+
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-border: rgba(255, 255, 255, 0.5);
+
+  --gradient-bg: linear-gradient(135deg, #f8faff 0%, #f0f4ff 40%, #fef7f0 100%);
+}
+
+/* ===== Dark theme ===== */
+.dark {
+  --surface: #0b0f19;
+  --surface-raised: #141b2d;
+  --surface-sunken: #0a0d16;
+
+  --interview-accent: #818cf8;
+  --interview-surface: #1e1b4b;
+  --interview-muted: #3730a3;
+  --interview-accent-glow: rgba(129, 140, 248, 0.2);
+
+  --coach-accent: #34d399;
+  --coach-surface: #052e16;
+  --coach-muted: #065f46;
+  --coach-accent-glow: rgba(52, 211, 153, 0.25);
+
+  --timer-normal: #475569;
+  --timer-warning: #d97706;
+  --timer-danger: #dc2626;
+
+  --glass-bg: rgba(20, 27, 45, 0.8);
+  --glass-border: rgba(255, 255, 255, 0.06);
+
+  --gradient-bg: linear-gradient(135deg, #0b0f19 0%, #111827 40%, #1a0f0b 100%);
+}
+
+/* ===== Base layer ===== */
+@layer base {
+  body {
+    background: var(--gradient-bg);
+    color: theme("colors.slate.800");
+    transition: background 0.4s ease, color 0.3s ease;
+    min-height: 100vh;
+  }
+  .dark body {
+    color: theme("colors.slate.200");
+  }
+}
+
+/* ===== Scrollbar ===== */
+::-webkit-scrollbar {
+  width: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.3);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.5);
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(71, 85, 105, 0.4);
+}
+
+/* ===== Glass panel utility ===== */
+.glass {
+  background: var(--glass-bg);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid var(--glass-border);
+}
+
+/* ===== Noise texture overlay ===== */
+.noise::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.025;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 200px;
+  pointer-events: none;
+  border-radius: inherit;
+}
+.dark .noise::before {
+  opacity: 0.04;
+}
+
+/* ===== Chat bubbles ===== */
+.bubble-interviewer {
+  border-left: 3px solid var(--interview-accent);
+  background: var(--interview-surface);
+}
+.dark .bubble-interviewer {
+  background: rgba(30, 27, 75, 0.5);
+}
+
+.bubble-candidate {
+  border-right: 3px solid theme("colors.slate.300");
+  background: var(--surface-raised);
+}
+.dark .bubble-candidate {
+  border-right-color: theme("colors.slate.600");
+  background: var(--surface-raised);
+}
+
+/* ===== Timer bar gradient ===== */
+.timer-gradient {
+  background: linear-gradient(90deg, var(--timer-normal) 0%, var(--timer-warning) 50%, var(--timer-danger) 100%);
+}
+
+/* ===== Coach answer block ===== */
+.coach-quote {
+  border-left: 3px solid var(--coach-accent);
+  background: var(--coach-surface);
+}

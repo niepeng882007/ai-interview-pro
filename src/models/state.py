@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+import operator
+from enum import Enum
+from typing import Annotated
+
+from pydantic import BaseModel
+from typing_extensions import TypedDict
+
+
+class StageEnum(str, Enum):
+    STAGE_A = "stage_a"
+    STAGE_B = "stage_b"
+    STAGE_C = "stage_c"
+    FINISHED = "finished"
+
+
+STAGE_ORDER = [StageEnum.STAGE_A, StageEnum.STAGE_B, StageEnum.STAGE_C]
+
+
+class FocusArea(str, Enum):
+    ARCHITECTURE = "architecture"
+    SOURCE_CODE = "source_code"
+    ENGINEERING = "engineering"
+
+
+class InterviewMessage(BaseModel):
+    role: str  # "interviewer" | "candidate" | "system"
+    content: str
+    stage: StageEnum
+    turn_number: int
+
+
+class StageSummary(BaseModel):
+    stage: StageEnum
+    summary_text: str
+    key_findings: list[str]
+    topics_assessed: list[str]
+
+
+class InterviewState(TypedDict):
+    # Core conversation
+    messages: Annotated[list, operator.add]
+    current_stage: StageEnum
+    turn_count: int
+    stage_turn_count: int
+
+    # Initialization context
+    resume: dict
+    entry_project: str
+    focus_area: FocusArea
+
+    # Context & memory
+    stage_summaries: list[dict]
+    examined_topics: list[str]  # cross-session dedup from DB
+    topics_covered: dict  # {"stage_a": {"redis": ["eviction", ...]}}
+
+    # Control flags
+    help_requested: bool
+    should_transition: bool
+    interview_finished: bool
+
+    # Outputs
+    last_interviewer_message: str
+    last_help_response: dict | None
+    stage_evaluation: dict | None
+    final_evaluation: dict | None
+    last_orchestrator_eval: dict | None  # transition dimension scores

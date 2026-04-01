@@ -1,0 +1,320 @@
+import { motion } from "framer-motion";
+import {
+  BookOpen,
+  ChevronRight,
+  Clock,
+  Crosshair,
+  FileText,
+  Hash,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { type SessionHistoryItem, type ValidateResult, getHistory } from "../api";
+import type { Stage } from "../types";
+
+// Sidebar accepts a subset of AppState, not the full InterviewState
+interface SidebarState {
+  currentStage: Stage;
+  turnCount: number;
+  stageTurnCount: number;
+  entryProject: string;
+  focusArea: string;
+  topicsCovered: Record<string, Record<string, string[]>>;
+  stageSummaries: { stage: string; keyFindings: string[]; topicsAssessed: string[] }[];
+}
+
+const STAGE_LABELS: Record<Stage, string> = {
+  stage_a: "A - 深挖验证",
+  stage_b: "B - 场景考察",
+  stage_c: "C - 难点与反思",
+  finished: "已完成",
+};
+
+interface Props {
+  state: SidebarState | null;
+  isOpen: boolean;
+  onClose: () => void;
+  onStartInterview: () => void;
+  onValidateResume: (json: string) => Promise<ValidateResult>;
+  isActive: boolean;
+  resumeName?: string;
+}
+
+export function Sidebar({ state, isOpen, onClose, onStartInterview, onValidateResume, isActive, resumeName }: Props) {
+  const [resumeText, setResumeText] = useState("");
+  const [validationMsg, setValidationMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [validating, setValidating] = useState(false);
+  const [history, setHistory] = useState<SessionHistoryItem[]>([]);
+
+  // Load history when resume name changes
+  useEffect(() => {
+    if (resumeName) {
+      getHistory(resumeName).then(setHistory).catch(() => {});
+    }
+  }, [resumeName]);
+
+  return (
+    <>
+      {/* Overlay for mobile */}
+      {isOpen && (
+        <motion.div
+          className="fixed inset-0 z-40 bg-black/20 backdrop-blur-sm lg:hidden"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+        />
+      )}
+
+      <motion.aside
+        className={`fixed left-0 top-0 z-50 flex h-full w-80 flex-col border-r border-slate-200/60
+          bg-surface-raised dark:border-slate-800 lg:relative lg:z-auto
+          ${isOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
+        initial={false}
+        animate={{ x: isOpen ? 0 : undefined }}
+        transition={{ type: "spring", stiffness: 300, damping: 30 }}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-coral to-coral-dark">
+              <Sparkles size={16} className="text-white" />
+            </div>
+            <h1 className="font-heading text-lg font-bold text-slate-900 dark:text-white">
+              Interview Pro
+            </h1>
+          </div>
+          <button
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* Scrollable content */}
+        <div className="flex-1 overflow-y-auto px-5 py-4">
+          {/* Resume input */}
+          <section>
+            <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              <FileText size={14} />
+              简历输入
+            </h2>
+            <textarea
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-xs
+                leading-relaxed text-slate-700 placeholder-slate-400 transition-colors
+                focus:border-interview focus:outline-none focus:ring-2 focus:ring-interview/20
+                dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              rows={8}
+              placeholder="粘贴 JSON 格式简历..."
+              value={resumeText}
+              onChange={(e) => setResumeText(e.target.value)}
+            />
+            <button
+              disabled={validating || !resumeText.trim()}
+              onClick={async () => {
+                setValidating(true);
+                setValidationMsg(null);
+                const result = await onValidateResume(resumeText);
+                setValidating(false);
+                if (result.valid) {
+                  setValidationMsg({ ok: true, text: `验证通过：${result.name} - ${result.targetRole}` });
+                } else {
+                  setValidationMsg({ ok: false, text: result.error || "验证失败" });
+                }
+              }}
+              className="mt-2 w-full rounded-xl bg-interview px-4 py-2 text-sm font-semibold text-white
+                shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-50"
+            >
+              {validating ? "验证中..." : "验证简历"}
+            </button>
+            {validationMsg && (
+              <p className={`mt-1.5 text-xs ${validationMsg.ok ? "text-emerald-600 dark:text-emerald-400" : "text-red-500"}`}>
+                {validationMsg.text}
+              </p>
+            )}
+          </section>
+
+          <hr className="my-4 border-slate-100 dark:border-slate-800" />
+
+          {/* Interview status */}
+          {isActive && state && (
+            <motion.section
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+            >
+              <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                <Crosshair size={14} />
+                面试状态
+              </h2>
+
+              {/* Stage badge */}
+              <div className="mb-3 flex items-center gap-2">
+                <span className="rounded-lg bg-interview/10 px-2.5 py-1 text-sm font-semibold text-interview">
+                  {STAGE_LABELS[state.currentStage]}
+                </span>
+              </div>
+
+              {/* Turn progress */}
+              <div className="mb-1 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <span className="flex items-center gap-1">
+                  <Hash size={12} />
+                  第 {state.stageTurnCount} 轮
+                </span>
+                <span>最多 10 轮</span>
+              </div>
+              <div className="mb-1 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                <motion.div
+                  className="h-full rounded-full bg-gradient-to-r from-interview to-stage-b"
+                  animate={{ width: `${Math.min((state.stageTurnCount / 10) * 100, 100)}%` }}
+                  transition={{ duration: 0.4, ease: "easeOut" }}
+                />
+              </div>
+
+              {/* Transition readiness */}
+              {state.stageTurnCount >= 8 ? (
+                <p className="mt-1 flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+                  <Clock size={12} />
+                  阶段即将结束
+                </p>
+              ) : state.stageTurnCount >= 3 ? (
+                <p className="mt-1 text-xs text-slate-400 italic">
+                  已达最低轮次，面试官可能随时推进
+                </p>
+              ) : null}
+
+              {/* Entry project */}
+              <div className="mt-4 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <BookOpen size={12} className="mr-1 inline" />
+                  切入项目：
+                  <span className="font-medium text-slate-700 dark:text-slate-200">
+                    {state.entryProject}
+                  </span>
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  <Crosshair size={12} className="mr-1 inline" />
+                  焦点：
+                  <span className="font-medium text-slate-700 dark:text-slate-200">
+                    {state.focusArea}
+                  </span>
+                </p>
+              </div>
+
+              {/* Topics explored */}
+              {Object.entries(state.topicsCovered).map(([, topics]) =>
+                Object.keys(topics).length > 0 ? (
+                  <div key="topics" className="mt-4">
+                    <h3 className="mb-2 text-xs font-semibold text-slate-400 dark:text-slate-500">
+                      已探索话题
+                    </h3>
+                    <div className="flex flex-wrap gap-1.5">
+                      {Object.keys(topics).map((topic) => (
+                        <span
+                          key={topic}
+                          className="rounded-full bg-interview/8 px-2.5 py-0.5 text-xs font-medium text-interview dark:bg-interview/15"
+                        >
+                          {topic}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : null,
+              )}
+
+              {/* Completed stage summaries */}
+              {state.stageSummaries.length > 0 && (
+                <div className="mt-4">
+                  <h3 className="mb-2 text-xs font-semibold text-slate-400 dark:text-slate-500">
+                    已完成阶段
+                  </h3>
+                  {state.stageSummaries.map((summary) => (
+                    <StageSummaryItem key={summary.stage} summary={summary} />
+                  ))}
+                </div>
+              )}
+            </motion.section>
+          )}
+
+          {!isActive && (
+            <motion.div
+              className="flex flex-col items-center gap-3 py-8"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+            >
+              <p className="text-center text-sm text-slate-500 dark:text-slate-400">
+                粘贴简历并验证后，即可开始面试
+              </p>
+              {validationMsg?.ok && (
+                <button
+                  onClick={onStartInterview}
+                  className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-coral to-coral-dark
+                    px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-coral/25
+                    transition-all hover:shadow-xl hover:shadow-coral/30 active:scale-[0.97]"
+                >
+                  开始面试
+                  <ChevronRight size={16} />
+                </button>
+              )}
+            </motion.div>
+          )}
+
+          {/* Session history */}
+          {history.length > 0 && (
+            <div className="mt-4">
+              <h3 className="mb-2 text-xs font-semibold text-slate-400 dark:text-slate-500">
+                历史面试
+              </h3>
+              {history.slice(0, 5).map((sess) => (
+                <div key={sess.sessionId} className="mb-1 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span>{sess.startedAt?.slice(0, 10) ?? "—"}</span>
+                  {sess.finalScore && (
+                    <span className="font-medium text-slate-700 dark:text-slate-200">
+                      {sess.finalScore.overallRating}/10
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        {isActive && (
+          <div className="border-t border-slate-100 px-5 py-3 dark:border-slate-800">
+            <button className="w-full rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800">
+              结束面试
+            </button>
+          </div>
+        )}
+      </motion.aside>
+    </>
+  );
+}
+
+function StageSummaryItem({ summary }: { summary: { stage: string; keyFindings: string[]; topicsAssessed: string[] } }) {
+  const [open, setOpen] = useState(false);
+  const label = STAGE_LABELS[summary.stage as Stage] ?? summary.stage;
+
+  return (
+    <div className="mb-2 rounded-xl border border-slate-100 dark:border-slate-800">
+      <button
+        onClick={() => setOpen(!open)}
+        className="flex w-full items-center justify-between px-3 py-2 text-left text-xs"
+      >
+        <span className="font-medium text-slate-700 dark:text-slate-300">{label}</span>
+        <span className="text-slate-400">{summary.topicsAssessed.length} 个话题</span>
+      </button>
+      {open && (
+        <div className="border-t border-slate-50 px-3 py-2 dark:border-slate-800">
+          {summary.keyFindings.map((f, i) => (
+            <p key={i} className="mb-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              &bull; {f}
+            </p>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
