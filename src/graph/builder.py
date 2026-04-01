@@ -32,13 +32,31 @@ def initialize_interview(resume: dict, examined_topics: list[str] | None = None)
     """Create the initial interview state and run through init + first question."""
     schema = ResumeSchema.model_validate(resume)
 
-    projects: list[str] = []
+    # Collect projects sorted by richness (highlights + challenges count)
+    project_scores: list[tuple[str, int]] = []
     for exp in schema.work_experience:
         for proj in exp.projects:
-            projects.append(proj.name)
+            score = len(proj.highlights) + len(proj.challenges) + len(proj.tech_stack)
+            project_scores.append((proj.name, score))
 
-    entry_project = random.choice(projects) if projects else "未知项目"
-    focus_area = random.choice(list(FocusArea))
+    if project_scores:
+        project_scores.sort(key=lambda x: x[1], reverse=True)
+        # Pick from top 2 richest projects for slight variety
+        top_n = min(2, len(project_scores))
+        entry_project = random.choice([p[0] for p in project_scores[:top_n]])
+    else:
+        entry_project = "未知项目"
+
+    # Bias focus_area by experience level
+    yoe = schema.years_of_experience
+    if yoe >= 7:
+        weights = {FocusArea.ARCHITECTURE: 0.6, FocusArea.ENGINEERING: 0.3, FocusArea.SOURCE_CODE: 0.1}
+    elif yoe >= 3:
+        weights = {FocusArea.ARCHITECTURE: 0.2, FocusArea.ENGINEERING: 0.5, FocusArea.SOURCE_CODE: 0.3}
+    else:
+        weights = {FocusArea.ARCHITECTURE: 0.1, FocusArea.ENGINEERING: 0.3, FocusArea.SOURCE_CODE: 0.6}
+    areas, probs = zip(*weights.items())
+    focus_area = random.choices(areas, weights=probs, k=1)[0]
 
     state: dict = {
         "messages": [],

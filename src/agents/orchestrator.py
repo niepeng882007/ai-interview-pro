@@ -67,17 +67,21 @@ def orchestrator_node(state: InterviewState) -> dict:
     elif stage_turn_count >= 10:
         should_transition = True
 
-    # Merge new topics
+    # Merge new topics (normalize to lowercase english keys)
     updated_topics = dict(state.get("topics_covered", {}))
     stage_topics = dict(updated_topics.get(current_stage.value, {}))
     for topic_str in result.get("new_topics_identified", []):
         if ":" in topic_str:
             topic, aspect = topic_str.split(":", 1)
-            stage_topics.setdefault(topic.strip(), [])
-            if aspect.strip() not in stage_topics[topic.strip()]:
-                stage_topics[topic.strip()].append(aspect.strip())
+            topic = topic.strip().lower().replace(" ", "_")
+            aspect = aspect.strip().lower().replace(" ", "_")
+            stage_topics.setdefault(topic, [])
+            if aspect and aspect not in stage_topics[topic]:
+                stage_topics[topic].append(aspect)
         else:
-            stage_topics.setdefault(topic_str.strip(), [])
+            normalized = topic_str.strip().lower().replace(" ", "_")
+            if normalized:
+                stage_topics.setdefault(normalized, [])
     updated_topics[current_stage.value] = stage_topics
 
     # Capture transition evaluation dimensions for UI transparency
@@ -147,6 +151,7 @@ def stage_transition_node(state: InterviewState) -> dict:
         summary_text=summary_data.get("summary_text", ""),
         key_findings=summary_data.get("key_findings", []),
         topics_assessed=summary_data.get("topics_assessed", []),
+        probing_suggestions=summary_data.get("probing_suggestions", []),
     )
 
     # Build StageEvaluation

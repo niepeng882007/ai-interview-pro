@@ -36,6 +36,7 @@ class StageSummary(BaseModel):
     summary_text: str
     key_findings: list[str]
     topics_assessed: list[str]
+    probing_suggestions: list[str] = []
 
 
 class InterviewState(TypedDict):

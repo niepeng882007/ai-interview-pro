@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from src.context.static import build_resume_context
-from src.context.window import get_sliding_window
+from src.context.window import get_stage_aware_window
 from src.llm.client import LLMClient
 from src.models.state import InterviewMessage, InterviewState, StageEnum
 from src.prompts import loader
@@ -34,6 +34,22 @@ def interviewer_node(state: InterviewState) -> dict:
     )
     current_stage = state["current_stage"]
 
+    # Build orchestrator hint from last evaluation
+    orchestrator_hint = ""
+    orch_eval = state.get("last_orchestrator_eval")
+    if orch_eval:
+        breadth = orch_eval.get("coverage_breadth", 5)
+        depth = orch_eval.get("depth_saturation", 5)
+        diminishing = orch_eval.get("diminishing_returns", 5)
+        hints = []
+        if breadth < 5:
+            hints.append("覆盖广度不足，请展开新话题方向。")
+        if depth > 7:
+            hints.append("当前话题深度已饱和，请切换到新的技术点。")
+        if diminishing > 6:
+            hints.append("候选人回答质量在下降，尝试换一个角度或难度。")
+        orchestrator_hint = " ".join(hints)
+
     # Build system prompt
     system_prompt = loader.render(
         "interviewer_system.j2",
@@ -46,10 +62,12 @@ def interviewer_node(state: InterviewState) -> dict:
         stage_summaries=state.get("stage_summaries", []),
         topics_covered=state.get("topics_covered", {}).get(current_stage.value, {}),
         historical_topics=state.get("examined_topics", []),
+        orchestrator_hint=orchestrator_hint,
+        stage_turn_count=state.get("stage_turn_count", 0),
     )
 
-    # Build message history from sliding window
-    window = get_sliding_window(state.get("messages", []))
+    # Build message history from stage-aware sliding window
+    window = get_stage_aware_window(state.get("messages", []), current_stage)
     messages = [{"role": "system", "content": system_prompt}, *window]
 
     content = client.complete(messages)

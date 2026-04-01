@@ -16,8 +16,8 @@ PROFILES: dict[str, dict[str, ModelConfig]] = {
     "production": {
         "interviewer": ModelConfig(
             model_id="anthropic/claude-sonnet-4-20250514",
-            temperature=0.8,
-            max_tokens=1024,
+            temperature=0.55,
+            max_tokens=512,
         ),
         "helper": ModelConfig(
             model_id="anthropic/claude-opus-4-20250514",
@@ -33,8 +33,8 @@ PROFILES: dict[str, dict[str, ModelConfig]] = {
     "deepseek": {
         "interviewer": ModelConfig(
             model_id="deepseek/deepseek-chat",
-            temperature=0.8,
-            max_tokens=1024,
+            temperature=0.55,
+            max_tokens=512,
         ),
         "helper": ModelConfig(
             model_id="deepseek/deepseek-chat",
