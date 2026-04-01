@@ -4,6 +4,8 @@ import { useCallback, useRef, useState } from "react";
 import {
   type ApiTransitionData,
   type InterviewResponse,
+  type ReplayResponse,
+  getSessionReplay,
   requestHelp,
   sendTurn,
   startInterview,
@@ -37,6 +39,7 @@ function mapMessages(msgs: InterviewResponse["messages"]): InterviewMessage[] {
     content: m.content,
     stage: m.stage as Stage,
     turnNumber: m.turnNumber,
+    questionMeta: m.questionMeta ?? null,
   }));
 }
 
@@ -103,7 +106,9 @@ function applyResponse(resp: InterviewResponse): AppState {
   };
 }
 
-type View = "idle" | "active" | "finished";
+type View = "idle" | "active" | "finished" | "replay";
+
+const RESUME_STORAGE_KEY = "ai-interview-pro:resume";
 
 // ---------------------------------------------------------------------------
 // Root component
@@ -118,6 +123,19 @@ export default function App() {
   const [helpFresh, setHelpFresh] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const resumeRef = useRef<Record<string, unknown> | null>(null);
+  const [replayData, setReplayData] = useState<ReplayResponse | null>(null);
+
+  // -- Load cached resume on mount --
+  const [resumeLoaded, setResumeLoaded] = useState(() => {
+    try {
+      const cached = localStorage.getItem(RESUME_STORAGE_KEY);
+      if (cached) {
+        resumeRef.current = JSON.parse(cached);
+        return true;
+      }
+    } catch { /* ignore corrupt data */ }
+    return false;
+  });
 
   // -- Validate resume --
   const handleValidateResume = useCallback(async (jsonStr: string) => {
@@ -127,6 +145,8 @@ export default function App() {
       const result = await validateResume(parsed);
       if (result.valid) {
         resumeRef.current = parsed;
+        localStorage.setItem(RESUME_STORAGE_KEY, JSON.stringify(parsed));
+        setResumeLoaded(true);
       }
       return result;
     } catch (e) {
@@ -134,6 +154,13 @@ export default function App() {
       setError(msg);
       return { valid: false, error: msg };
     }
+  }, []);
+
+  // -- Clear resume --
+  const handleClearResume = useCallback(() => {
+    resumeRef.current = null;
+    localStorage.removeItem(RESUME_STORAGE_KEY);
+    setResumeLoaded(false);
   }, []);
 
   // -- Start interview --
@@ -192,10 +219,29 @@ export default function App() {
   // -- New interview --
   const handleNewInterview = useCallback(() => {
     setState(EMPTY);
+    setReplayData(null);
     setView("idle");
     setHelpFresh(false);
     setError(null);
   }, []);
+
+  // -- View replay --
+  const handleViewReplay = useCallback(async (sessionId: string) => {
+    setError(null);
+    try {
+      const data = await getSessionReplay(sessionId);
+      setReplayData(data);
+      setView("replay");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  // -- Exit replay --
+  const handleExitReplay = useCallback(() => {
+    setReplayData(null);
+    setView(state.sessionId ? "active" : "idle");
+  }, [state.sessionId]);
 
   // Transition data (show once then clear)
   const transition = state.pendingTransition;
@@ -204,13 +250,16 @@ export default function App() {
     <div className="flex h-screen overflow-hidden">
       {/* Sidebar */}
       <Sidebar
-        state={view !== "idle" ? state : null}
+        state={view === "active" || view === "finished" ? state : null}
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         onStartInterview={handleStartInterview}
         onValidateResume={handleValidateResume}
+        onClearResume={handleClearResume}
+        onViewReplay={handleViewReplay}
         isActive={view === "active" || view === "finished"}
         resumeName={resumeRef.current?.name as string | undefined}
+        resumeLoaded={resumeLoaded || !!resumeRef.current}
       />
 
       {/* Main area */}
@@ -229,6 +278,9 @@ export default function App() {
               <PipelineBar
                 currentStage={view === "finished" ? "finished" : state.currentStage}
                 stageTurnCount={state.stageTurnCount}
+                currentProbingLevel={
+                  [...state.messages].reverse().find((m) => m.role === "interviewer")?.questionMeta?.probingLevel
+                }
               />
             </div>
           )}
@@ -254,7 +306,7 @@ export default function App() {
             {view === "idle" && (
               <IdleView
                 onStart={handleStartInterview}
-                hasResume={!!resumeRef.current}
+                hasResume={resumeLoaded || !!resumeRef.current}
               />
             )}
 
@@ -306,6 +358,35 @@ export default function App() {
                   />
                 </div>
               </>
+            )}
+
+            {view === "replay" && replayData && (
+              <div className="flex flex-1 flex-col overflow-hidden">
+                <ChatArea
+                  messages={replayData.messages.map((m) => ({
+                    role: m.role as InterviewMessage["role"],
+                    content: m.content,
+                    stage: m.stage as Stage,
+                    turnNumber: m.turnNumber,
+                  }))}
+                  currentStage="finished"
+                  isInterviewActive={false}
+                  onSendMessage={() => {}}
+                  isThinking={false}
+                  readOnly
+                  replayTitle={replayData.session.displayName || replayData.session.startedAt?.slice(0, 16).replace("T", " ")}
+                  onExitReplay={handleExitReplay}
+                  stageEvaluations={replayData.stageEvaluations.map((e) => ({
+                    stage: e.stage as Stage,
+                    technicalDepth: e.technicalDepth,
+                    communicationClarity: e.communicationClarity,
+                    logicalReasoning: e.logicalReasoning,
+                    practicalExperience: e.practicalExperience,
+                    specificFeedback: e.specificFeedback,
+                    topicsExamined: e.topicsExamined,
+                  }))}
+                />
+              </div>
             )}
           </AnimatePresence>
         </div>

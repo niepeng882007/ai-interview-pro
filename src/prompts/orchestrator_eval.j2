@@ -33,6 +33,27 @@
 3. **diminishing_returns**（递减收益）：候选人的回答质量是在下降、持平还是仍在提升？
    (低分 = 仍在提升, 高分 = 明显在下降或持平)
 
+4. **probing_level**（追问层级）：面试官最后一个问题处于追问阶梯的哪个层级？
+{% if current_stage == "stage_a" %}
+   - 0 = L0（切入）：了解候选人在项目中的角色与职责
+   - 1 = L1（机制）：追问技术实现细节与工作原理
+   - 2 = L2（权衡）：考察方案选型与替代方案对比
+   - 3 = L3（细节）：验证极端情况、阈值与数据支撑
+{% elif current_stage == "stage_b" %}
+   - 0 = L0（基础场景）：单一常见故障场景
+   - 1 = L1（复合条件）：多约束叠加的复杂场景
+   - 2 = L2（架构决策）：有取舍的实时决策场景
+   - 3 = L3（复盘追问）：验证具体指标与生产经验
+{% elif current_stage == "stage_c" %}
+   - 0 = L0（表面）：识别最大挑战
+   - 1 = L1（过程）：追问发现与解决过程
+   - 2 = L2（反思）：探讨重新设计方案
+   - 3 = L3（认知）：评估技术债务认知与优先级思维
+{% endif %}
+
+5. **question_intent**（提问意图）：用一句简短中文描述面试官最后一个问题的目的。
+   例如："验证候选人对 Redis 淘汰策略的实操经验"、"测试多约束条件下的排障思路"
+
 ## 决策逻辑
 - 如果 stage_turn_count < 3：should_transition 必须为 false。
 - 如果 stage_turn_count >= 10：should_transition 必须为 true。
@@ -47,7 +68,9 @@
   "composite_score": 0.0,
   "should_transition": false,
   "reasoning": "1-2句说明",
-  "new_topics_identified": ["topic:aspect"]
+  "new_topics_identified": ["topic:aspect"],
+  "probing_level": 0,
+  "question_intent": "简短中文描述面试官最后一个问题的目的"
 }
 
 new_topics_identified 格式要求：

@@ -24,11 +24,19 @@ class FocusArea(str, Enum):
     ENGINEERING = "engineering"
 
 
+class QuestionMeta(BaseModel):
+    probing_level: int = 0
+    intent: str = ""
+    topic: str = ""
+    orchestrator_scores: dict = {}
+
+
 class InterviewMessage(BaseModel):
     role: str  # "interviewer" | "candidate" | "system"
     content: str
     stage: StageEnum
     turn_number: int
+    question_meta: QuestionMeta | None = None
 
 
 class StageSummary(BaseModel):

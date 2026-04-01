@@ -7,12 +7,24 @@ export type Recommendation =
   | "LEAN_NO_HIRE"
   | "NO_HIRE";
 
+export interface QuestionMeta {
+  probingLevel: number;
+  intent: string;
+  topic: string;
+  orchestratorScores: {
+    depthSaturation: number;
+    coverageBreadth: number;
+    diminishingReturns: number;
+  };
+}
+
 export interface InterviewMessage {
   role: "interviewer" | "candidate" | "system" | "transition";
   content: string;
   stage: Stage;
   turnNumber: number;
   isFollowUp?: boolean;
+  questionMeta?: QuestionMeta | null;
 }
 
 export interface HelpResponse {
@@ -76,4 +88,5 @@ export interface InterviewState {
   helpResponse: HelpResponse | null;
   finalEvaluation: FinalEvaluation | null;
   pendingTransition: TransitionData | null;
+  lastOrchestratorEval: OrchestratorEval | null;
 }

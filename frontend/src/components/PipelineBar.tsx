@@ -20,9 +20,16 @@ const STAGE_RING: Record<string, string> = {
   stage_c: "ring-stage-c/30",
 };
 
+const PROBING_LABELS: Record<string, string[]> = {
+  stage_a: ["切入", "机制", "权衡", "细节"],
+  stage_b: ["基础", "复合", "决策", "复盘"],
+  stage_c: ["表面", "过程", "反思", "认知"],
+};
+
 interface Props {
   currentStage: Stage;
   stageTurnCount: number;
+  currentProbingLevel?: number;
 }
 
 function getStatus(stage: Stage, current: Stage): "completed" | "active" | "upcoming" {
@@ -34,7 +41,7 @@ function getStatus(stage: Stage, current: Stage): "completed" | "active" | "upco
   return "upcoming";
 }
 
-export function PipelineBar({ currentStage, stageTurnCount }: Props) {
+export function PipelineBar({ currentStage, stageTurnCount, currentProbingLevel }: Props) {
   return (
     <div className="flex items-center justify-center gap-1 py-4 sm:gap-2">
       {STAGES.map((stage, i) => {
@@ -114,17 +121,29 @@ export function PipelineBar({ currentStage, stageTurnCount }: Props) {
               </div>
 
               {/* Label */}
-              <span
-                className={`hidden text-sm font-medium sm:block ${
-                  status === "active"
-                    ? "text-slate-900 dark:text-white"
-                    : status === "completed"
-                      ? "text-slate-500 dark:text-slate-400"
-                      : "text-slate-400 dark:text-slate-600"
-                }`}
-              >
-                {stage.sub}
-              </span>
+              <div className="hidden sm:block">
+                <span
+                  className={`text-sm font-medium ${
+                    status === "active"
+                      ? "text-slate-900 dark:text-white"
+                      : status === "completed"
+                        ? "text-slate-500 dark:text-slate-400"
+                        : "text-slate-400 dark:text-slate-600"
+                  }`}
+                >
+                  {stage.sub}
+                </span>
+                {status === "active" && currentProbingLevel != null && (
+                  <motion.span
+                    key={currentProbingLevel}
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="ml-1.5 text-[10px] font-medium text-slate-400 dark:text-slate-500"
+                  >
+                    L{currentProbingLevel} {(PROBING_LABELS[stage.key] ?? [])[currentProbingLevel] ?? ""}
+                  </motion.span>
+                )}
+              </div>
             </motion.div>
 
             {/* Connector */}

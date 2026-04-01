@@ -111,7 +111,8 @@ class SessionRepository:
         conn = self._conn()
         rows = conn.execute(
             """
-            SELECT session_id, resume_name, target_role, started_at, finished_at, final_score
+            SELECT session_id, resume_name, target_role, display_name,
+                   started_at, finished_at, final_score
             FROM sessions
             WHERE resume_name = ?
             ORDER BY started_at DESC
@@ -124,9 +125,112 @@ class SessionRepository:
                 "session_id": row["session_id"],
                 "resume_name": row["resume_name"],
                 "target_role": row["target_role"],
+                "display_name": row["display_name"],
                 "started_at": row["started_at"],
                 "finished_at": row["finished_at"],
                 "final_score": json.loads(row["final_score"]) if row["final_score"] else None,
             }
             for row in rows
         ]
+
+    def rename_session(self, session_id: str, display_name: str) -> bool:
+        """Rename a session. Returns True if the session was found."""
+        conn = self._conn()
+        try:
+            cursor = conn.execute(
+                "UPDATE sessions SET display_name = ? WHERE session_id = ?",
+                (display_name, session_id),
+            )
+            conn.commit()
+            return cursor.rowcount > 0
+        finally:
+            conn.close()
+
+    def delete_session(self, session_id: str) -> bool:
+        """Delete a session and all related data. Returns True if session existed."""
+        conn = self._conn()
+        try:
+            conn.execute("BEGIN")
+            conn.execute("DELETE FROM conversation_log WHERE session_id = ?", (session_id,))
+            conn.execute("DELETE FROM stage_evaluations WHERE session_id = ?", (session_id,))
+            conn.execute("DELETE FROM examined_topics WHERE session_id = ?", (session_id,))
+            cursor = conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
+            conn.commit()
+            return cursor.rowcount > 0
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def get_session_replay(self, session_id: str) -> dict | None:
+        """Get full session data for replay: metadata + messages + evaluations."""
+        conn = self._conn()
+        try:
+            session = conn.execute(
+                """
+                SELECT session_id, resume_name, target_role, display_name,
+                       started_at, finished_at, final_score
+                FROM sessions WHERE session_id = ?
+                """,
+                (session_id,),
+            ).fetchone()
+            if not session:
+                return None
+
+            messages = conn.execute(
+                """
+                SELECT role, content, stage, turn_number, created_at
+                FROM conversation_log
+                WHERE session_id = ?
+                ORDER BY turn_number, created_at
+                """,
+                (session_id,),
+            ).fetchall()
+
+            evaluations = conn.execute(
+                """
+                SELECT stage, technical_depth, communication_clarity,
+                       logical_reasoning, practical_experience,
+                       specific_feedback, topics_json
+                FROM stage_evaluations
+                WHERE session_id = ?
+                ORDER BY evaluated_at
+                """,
+                (session_id,),
+            ).fetchall()
+        finally:
+            conn.close()
+
+        return {
+            "session": {
+                "session_id": session["session_id"],
+                "resume_name": session["resume_name"],
+                "target_role": session["target_role"],
+                "display_name": session["display_name"],
+                "started_at": session["started_at"],
+                "finished_at": session["finished_at"],
+                "final_score": json.loads(session["final_score"]) if session["final_score"] else None,
+            },
+            "messages": [
+                {
+                    "role": m["role"],
+                    "content": m["content"],
+                    "stage": m["stage"],
+                    "turn_number": m["turn_number"],
+                }
+                for m in messages
+            ],
+            "stage_evaluations": [
+                {
+                    "stage": e["stage"],
+                    "technical_depth": e["technical_depth"],
+                    "communication_clarity": e["communication_clarity"],
+                    "logical_reasoning": e["logical_reasoning"],
+                    "practical_experience": e["practical_experience"],
+                    "specific_feedback": e["specific_feedback"],
+                    "topics_examined": json.loads(e["topics_json"]) if e["topics_json"] else [],
+                }
+                for e in evaluations
+            ],
+        }

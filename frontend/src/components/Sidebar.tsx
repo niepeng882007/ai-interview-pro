@@ -1,16 +1,26 @@
 import { motion } from "framer-motion";
 import {
   BookOpen,
+  Check,
   ChevronRight,
   Clock,
   Crosshair,
   FileText,
   Hash,
+  Pencil,
+  Play,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type SessionHistoryItem, type ValidateResult, getHistory } from "../api";
+import {
+  type SessionHistoryItem,
+  type ValidateResult,
+  deleteSession,
+  getHistory,
+  renameSession,
+} from "../api";
 import type { Stage } from "../types";
 
 // Sidebar accepts a subset of AppState, not the full InterviewState
@@ -37,22 +47,28 @@ interface Props {
   onClose: () => void;
   onStartInterview: () => void;
   onValidateResume: (json: string) => Promise<ValidateResult>;
+  onClearResume: () => void;
+  onViewReplay: (sessionId: string) => void;
   isActive: boolean;
   resumeName?: string;
+  resumeLoaded?: boolean;
 }
 
-export function Sidebar({ state, isOpen, onClose, onStartInterview, onValidateResume, isActive, resumeName }: Props) {
+export function Sidebar({ state, isOpen, onClose, onStartInterview, onValidateResume, onClearResume, onViewReplay, isActive, resumeName, resumeLoaded }: Props) {
   const [resumeText, setResumeText] = useState("");
+  const [resumeEditing, setResumeEditing] = useState(false);
   const [validationMsg, setValidationMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [validating, setValidating] = useState(false);
   const [history, setHistory] = useState<SessionHistoryItem[]>([]);
 
-  // Load history when resume name changes
-  useEffect(() => {
+  const refreshHistory = () => {
     if (resumeName) {
       getHistory(resumeName).then(setHistory).catch(() => {});
     }
-  }, [resumeName]);
+  };
+
+  // Load history when resume name changes or interview finishes
+  useEffect(refreshHistory, [resumeName, isActive]);
 
   return (
     <>
@@ -95,44 +111,87 @@ export function Sidebar({ state, isOpen, onClose, onStartInterview, onValidateRe
 
         {/* Scrollable content */}
         <div className="flex-1 overflow-y-auto px-5 py-4">
-          {/* Resume input */}
+          {/* Resume section */}
           <section>
             <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
               <FileText size={14} />
-              简历输入
+              简历
             </h2>
-            <textarea
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-xs
-                leading-relaxed text-slate-700 placeholder-slate-400 transition-colors
-                focus:border-interview focus:outline-none focus:ring-2 focus:ring-interview/20
-                dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-              rows={8}
-              placeholder="粘贴 JSON 格式简历..."
-              value={resumeText}
-              onChange={(e) => setResumeText(e.target.value)}
-            />
-            <button
-              disabled={validating || !resumeText.trim()}
-              onClick={async () => {
-                setValidating(true);
-                setValidationMsg(null);
-                const result = await onValidateResume(resumeText);
-                setValidating(false);
-                if (result.valid) {
-                  setValidationMsg({ ok: true, text: `验证通过：${result.name} - ${result.targetRole}` });
-                } else {
-                  setValidationMsg({ ok: false, text: result.error || "验证失败" });
-                }
-              }}
-              className="mt-2 w-full rounded-xl bg-interview px-4 py-2 text-sm font-semibold text-white
-                shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-50"
-            >
-              {validating ? "验证中..." : "验证简历"}
-            </button>
-            {validationMsg && (
-              <p className={`mt-1.5 text-xs ${validationMsg.ok ? "text-emerald-600 dark:text-emerald-400" : "text-red-500"}`}>
-                {validationMsg.text}
-              </p>
+
+            {resumeLoaded && !resumeEditing ? (
+              /* Cached resume summary */
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 dark:border-emerald-900 dark:bg-emerald-950/30">
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                  {resumeName || "未知候选人"}
+                </p>
+                <div className="mt-2 flex gap-2">
+                  <button
+                    onClick={() => setResumeEditing(true)}
+                    className="flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+                  >
+                    更新简历
+                  </button>
+                  <button
+                    onClick={() => {
+                      onClearResume();
+                      setValidationMsg(null);
+                      setResumeText("");
+                      setHistory([]);
+                    }}
+                    className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-500 transition-colors hover:bg-red-50 dark:border-red-900 dark:hover:bg-red-950/50"
+                  >
+                    清除
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* Resume editor */
+              <>
+                <textarea
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-xs
+                    leading-relaxed text-slate-700 placeholder-slate-400 transition-colors
+                    focus:border-interview focus:outline-none focus:ring-2 focus:ring-interview/20
+                    dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  rows={8}
+                  placeholder="粘贴 JSON 格式简历..."
+                  value={resumeText}
+                  onChange={(e) => setResumeText(e.target.value)}
+                />
+                <div className="mt-2 flex gap-2">
+                  <button
+                    disabled={validating || !resumeText.trim()}
+                    onClick={async () => {
+                      setValidating(true);
+                      setValidationMsg(null);
+                      const result = await onValidateResume(resumeText);
+                      setValidating(false);
+                      if (result.valid) {
+                        setValidationMsg({ ok: true, text: `验证通过：${result.name} - ${result.targetRole}` });
+                        setResumeEditing(false);
+                      } else {
+                        setValidationMsg({ ok: false, text: result.error || "验证失败" });
+                      }
+                    }}
+                    className="flex-1 rounded-xl bg-interview px-4 py-2 text-sm font-semibold text-white
+                      shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-50"
+                  >
+                    {validating ? "验证中..." : "验证简历"}
+                  </button>
+                  {resumeLoaded && (
+                    <button
+                      onClick={() => setResumeEditing(false)}
+                      className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-500 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+                    >
+                      取消
+                    </button>
+                  )}
+                </div>
+                {validationMsg && (
+                  <p className={`mt-1.5 text-xs ${validationMsg.ok ? "text-emerald-600 dark:text-emerald-400" : "text-red-500"}`}>
+                    {validationMsg.text}
+                  </p>
+                )}
+              </>
             )}
           </section>
 
@@ -243,10 +302,12 @@ export function Sidebar({ state, isOpen, onClose, onStartInterview, onValidateRe
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
             >
-              <p className="text-center text-sm text-slate-500 dark:text-slate-400">
-                粘贴简历并验证后，即可开始面试
-              </p>
-              {validationMsg?.ok && (
+              {!resumeLoaded && (
+                <p className="text-center text-sm text-slate-500 dark:text-slate-400">
+                  粘贴简历并验证后，即可开始面试
+                </p>
+              )}
+              {(validationMsg?.ok || resumeLoaded) && (
                 <button
                   onClick={onStartInterview}
                   className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-coral to-coral-dark
@@ -266,15 +327,22 @@ export function Sidebar({ state, isOpen, onClose, onStartInterview, onValidateRe
               <h3 className="mb-2 text-xs font-semibold text-slate-400 dark:text-slate-500">
                 历史面试
               </h3>
-              {history.slice(0, 5).map((sess) => (
-                <div key={sess.sessionId} className="mb-1 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                  <span>{sess.startedAt?.slice(0, 10) ?? "—"}</span>
-                  {sess.finalScore && (
-                    <span className="font-medium text-slate-700 dark:text-slate-200">
-                      {sess.finalScore.overallRating}/10
-                    </span>
-                  )}
-                </div>
+              {history.map((sess) => (
+                <HistoryItem
+                  key={sess.sessionId}
+                  session={sess}
+                  onView={() => onViewReplay(sess.sessionId)}
+                  onRename={async (name) => {
+                    await renameSession(sess.sessionId, name);
+                    setHistory((prev) =>
+                      prev.map((s) => s.sessionId === sess.sessionId ? { ...s, displayName: name } : s),
+                    );
+                  }}
+                  onDelete={async () => {
+                    await deleteSession(sess.sessionId);
+                    setHistory((prev) => prev.filter((s) => s.sessionId !== sess.sessionId));
+                  }}
+                />
               ))}
             </div>
           )}
@@ -290,6 +358,106 @@ export function Sidebar({ state, isOpen, onClose, onStartInterview, onValidateRe
         )}
       </motion.aside>
     </>
+  );
+}
+
+function HistoryItem({
+  session,
+  onView,
+  onRename,
+  onDelete,
+}: {
+  session: SessionHistoryItem;
+  onView: () => void;
+  onRename: (name: string) => Promise<void>;
+  onDelete: () => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [editValue, setEditValue] = useState("");
+  const [confirming, setConfirming] = useState(false);
+
+  const displayLabel = session.displayName || session.startedAt?.slice(0, 16).replace("T", " ") || "—";
+
+  return (
+    <div className="group mb-1.5 rounded-xl border border-slate-100 p-2 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50">
+      {editing ? (
+        <div className="flex items-center gap-1.5">
+          <input
+            autoFocus
+            value={editValue}
+            onChange={(e) => setEditValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && editValue.trim()) {
+                onRename(editValue.trim()).then(() => setEditing(false));
+              }
+              if (e.key === "Escape") setEditing(false);
+            }}
+            className="flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-interview focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+          />
+          <button
+            onClick={() => {
+              if (editValue.trim()) onRename(editValue.trim()).then(() => setEditing(false));
+            }}
+            className="rounded-lg p-1 text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+          >
+            <Check size={14} />
+          </button>
+          <button onClick={() => setEditing(false)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+            <X size={14} />
+          </button>
+        </div>
+      ) : confirming ? (
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-red-500">确认删除？</span>
+          <div className="flex gap-1">
+            <button
+              onClick={() => onDelete().then(() => setConfirming(false))}
+              className="rounded-lg px-2 py-1 text-xs font-medium text-red-500 hover:bg-red-50 dark:hover:bg-red-950/50"
+            >
+              删除
+            </button>
+            <button
+              onClick={() => setConfirming(false)}
+              className="rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-center justify-between">
+          <button onClick={onView} className="flex-1 text-left">
+            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">{displayLabel}</span>
+            {session.finalScore && (
+              <span className="ml-2 text-xs text-slate-400">{session.finalScore.overallRating}/10</span>
+            )}
+          </button>
+          <div className="flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+            <button
+              onClick={onView}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-interview dark:hover:bg-slate-700"
+              title="查看回放"
+            >
+              <Play size={13} />
+            </button>
+            <button
+              onClick={() => { setEditValue(session.displayName || ""); setEditing(true); }}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-interview dark:hover:bg-slate-700"
+              title="重命名"
+            >
+              <Pencil size={13} />
+            </button>
+            <button
+              onClick={() => setConfirming(true)}
+              className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-950/50"
+              title="删除"
+            >
+              <Trash2 size={13} />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

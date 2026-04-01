@@ -13,6 +13,7 @@ from src.models.resume import ResumeSchema
 from src.models.state import (
     FocusArea,
     InterviewMessage,
+    QuestionMeta,
     StageEnum,
 )
 
@@ -82,6 +83,16 @@ def initialize_interview(resume: dict, examined_topics: list[str] | None = None)
     # Generate first interviewer question
     updates = interviewer_node(state)
     state = _merge(state, updates)
+
+    # Attach default L0 meta to the first question
+    if state["messages"]:
+        first_msg = state["messages"][-1]
+        if hasattr(first_msg, "question_meta"):
+            first_msg.question_meta = QuestionMeta(
+                probing_level=0,
+                intent="切入项目，了解候选人角色定位",
+            )
+
     return state
 
 
@@ -123,6 +134,26 @@ def run_interview_turn(state: dict, candidate_message: str) -> dict:
     # 5. Generate next interviewer question
     updates = interviewer_node(state)
     state = _merge(state, updates)
+
+    # Attach pipeline metadata to the new interviewer message
+    orch_eval = state.get("last_orchestrator_eval") or {}
+    stage_key = current_stage.value if hasattr(current_stage, "value") else current_stage
+    stage_topics = state.get("topics_covered", {}).get(stage_key, {})
+    current_topic = list(stage_topics.keys())[-1] if stage_topics else ""
+
+    last_msg = state["messages"][-1]
+    if hasattr(last_msg, "question_meta"):
+        last_msg.question_meta = QuestionMeta(
+            probing_level=orch_eval.get("probing_level", 0),
+            intent=orch_eval.get("question_intent", ""),
+            topic=current_topic,
+            orchestrator_scores={
+                "depth_saturation": orch_eval.get("depth_saturation", 0),
+                "coverage_breadth": orch_eval.get("coverage_breadth", 0),
+                "diminishing_returns": orch_eval.get("diminishing_returns", 0),
+            },
+        )
+
     return state
 
 

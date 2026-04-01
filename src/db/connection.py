@@ -19,8 +19,18 @@ def get_connection(db_path: str | Path | None = None) -> sqlite3.Connection:
 
 
 def init_db(db_path: str | Path | None = None) -> None:
-    """Create tables from schema.sql if they don't exist."""
+    """Create tables from schema.sql if they don't exist, then run migrations."""
     conn = get_connection(db_path)
     schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
     conn.executescript(schema_sql)
+    _migrate(conn)
     conn.close()
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Run lightweight schema migrations for existing databases."""
+    # Add display_name column to sessions if missing
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()}
+    if "display_name" not in cols:
+        conn.execute("ALTER TABLE sessions ADD COLUMN display_name TEXT")
+        conn.commit()

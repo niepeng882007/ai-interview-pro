@@ -99,6 +99,7 @@ export const MOCK_STATE: InterviewState = {
   helpResponse: null,
   finalEvaluation: null,
   pendingTransition: null,
+  lastOrchestratorEval: null,
 };
 
 export const MOCK_HELP_RESPONSE = {

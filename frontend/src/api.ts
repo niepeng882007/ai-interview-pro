@@ -36,6 +36,18 @@ export interface InterviewResponse {
   finalEvaluation: ApiFinalEvaluation | null;
   pendingTransition: ApiTransitionData | null;
   interviewFinished: boolean;
+  lastOrchestratorEval: ApiOrchestratorEval | null;
+}
+
+export interface ApiQuestionMeta {
+  probingLevel: number;
+  intent: string;
+  topic: string;
+  orchestratorScores: {
+    depthSaturation: number;
+    coverageBreadth: number;
+    diminishingReturns: number;
+  };
 }
 
 export interface ApiMessage {
@@ -43,6 +55,7 @@ export interface ApiMessage {
   content: string;
   stage: string;
   turnNumber: number;
+  questionMeta?: ApiQuestionMeta | null;
 }
 
 export interface ApiHelpResponse {
@@ -96,9 +109,24 @@ export interface ApiFinalEvaluation {
 
 export interface SessionHistoryItem {
   sessionId: string;
+  displayName: string | null;
   startedAt: string;
   finishedAt: string | null;
   finalScore: { overallRating: number } | null;
+}
+
+export interface ReplayResponse {
+  session: {
+    sessionId: string;
+    resumeName: string;
+    targetRole: string;
+    displayName: string | null;
+    startedAt: string;
+    finishedAt: string | null;
+    finalScore: ApiFinalEvaluation | null;
+  };
+  messages: ApiMessage[];
+  stageEvaluations: ApiStageEvaluation[];
 }
 
 // ---------------------------------------------------------------------------
@@ -133,4 +161,19 @@ export function requestHelp(sessionId: string): Promise<InterviewResponse> {
 
 export function getHistory(resumeName: string): Promise<SessionHistoryItem[]> {
   return request(`/sessions/${encodeURIComponent(resumeName)}/history`);
+}
+
+export function renameSession(sessionId: string, displayName: string): Promise<{ ok: boolean }> {
+  return request(`/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ display_name: displayName }),
+  });
+}
+
+export function deleteSession(sessionId: string): Promise<{ ok: boolean }> {
+  return request(`/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
+}
+
+export function getSessionReplay(sessionId: string): Promise<ReplayResponse> {
+  return request(`/sessions/${encodeURIComponent(sessionId)}/replay`);
 }

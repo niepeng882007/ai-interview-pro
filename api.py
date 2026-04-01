@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 load_dotenv()
 
@@ -115,6 +115,7 @@ def _build_response(
         "finalEvaluation": _camelise(state.get("final_evaluation")) if state.get("final_evaluation") else None,
         "pendingTransition": _camelise(pending_transition) if pending_transition else None,
         "interviewFinished": bool(state.get("interview_finished")),
+        "lastOrchestratorEval": _camelise(state.get("last_orchestrator_eval")) if state.get("last_orchestrator_eval") else None,
     }
 
 
@@ -131,6 +132,10 @@ class StartInterviewReq(BaseModel):
 
 class TurnReq(BaseModel):
     message: str
+
+
+class RenameSessionReq(BaseModel):
+    display_name: str = Field(..., min_length=1, max_length=200)
 
 
 # ---------------------------------------------------------------------------
@@ -240,6 +245,29 @@ async def request_help(session_id: str) -> dict:
 async def get_history(resume_name: str) -> list[dict]:
     history = _repo.get_session_history(resume_name)
     return _camelise(history)
+
+
+@app.patch("/api/sessions/{session_id}")
+async def rename_session(session_id: str, body: RenameSessionReq) -> dict:
+    if not _repo.rename_session(session_id, body.display_name):
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"ok": True}
+
+
+@app.delete("/api/sessions/{session_id}")
+async def delete_session(session_id: str) -> dict:
+    if not _repo.delete_session(session_id):
+        raise HTTPException(status_code=404, detail="Session not found")
+    _sessions.pop(session_id, None)
+    return {"ok": True}
+
+
+@app.get("/api/sessions/{session_id}/replay")
+async def get_session_replay(session_id: str) -> dict:
+    data = _repo.get_session_replay(session_id)
+    if not data:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return _camelise(data)
 
 
 # ---------------------------------------------------------------------------

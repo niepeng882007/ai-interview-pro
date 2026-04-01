@@ -2,6 +2,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     session_id    TEXT PRIMARY KEY,
     resume_name   TEXT NOT NULL,
     target_role   TEXT NOT NULL,
+    display_name  TEXT,
     started_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     finished_at   TIMESTAMP,
     final_score   TEXT  -- JSON-serialized OverallScore

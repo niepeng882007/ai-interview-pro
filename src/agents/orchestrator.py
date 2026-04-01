@@ -91,6 +91,8 @@ def orchestrator_node(state: InterviewState) -> dict:
         "diminishing_returns": result.get("diminishing_returns", 0),
         "composite_score": result.get("composite_score", 0),
         "reasoning": result.get("reasoning", ""),
+        "probing_level": result.get("probing_level", 0),
+        "question_intent": result.get("question_intent", ""),
     }
 
     return {

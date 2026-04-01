@@ -1,7 +1,8 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Send, User, Zap } from "lucide-react";
+import { ArrowLeft, Send, User, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { InterviewMessage, Stage } from "../types";
+import type { InterviewMessage, Stage, StageEvaluation } from "../types";
+import { QuestionInsight } from "./QuestionInsight";
 import { TransitionCard } from "./TransitionCard";
 
 const STAGE_ACCENT: Record<string, string> = {
@@ -56,9 +57,13 @@ interface Props {
   onSendMessage: (msg: string) => void;
   isThinking: boolean;
   transition?: import("../types").TransitionData | null;
+  readOnly?: boolean;
+  replayTitle?: string;
+  onExitReplay?: () => void;
+  stageEvaluations?: StageEvaluation[];
 }
 
-export function ChatArea({ messages, currentStage, isInterviewActive, onSendMessage, isThinking, transition }: Props) {
+export function ChatArea({ messages, currentStage, isInterviewActive, onSendMessage, isThinking, transition, readOnly, replayTitle, onExitReplay, stageEvaluations }: Props) {
   const [input, setInput] = useState("");
   const [timerStart, setTimerStart] = useState(() => Date.now());
   const [timer, setTimer] = useState<TimerState>({ elapsed: 0, level: "normal", text: "" });
@@ -94,6 +99,25 @@ export function ChatArea({ messages, currentStage, isInterviewActive, onSendMess
 
   return (
     <div className="flex h-full flex-col">
+      {/* Replay banner */}
+      {readOnly && (
+        <div className="flex items-center gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2.5 dark:border-amber-900 dark:bg-amber-950/30">
+          <button
+            onClick={onExitReplay}
+            className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-amber-700 transition-colors hover:bg-amber-100 dark:text-amber-400 dark:hover:bg-amber-900/50"
+          >
+            <ArrowLeft size={14} />
+            返回
+          </button>
+          <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
+            回放模式
+          </span>
+          {replayTitle && (
+            <span className="text-xs text-amber-600 dark:text-amber-500">{replayTitle}</span>
+          )}
+        </div>
+      )}
+
       {/* Messages */}
       <div ref={scrollRef} className="relative flex-1 overflow-y-auto px-4 py-4 sm:px-6">
         {/* Top fade */}
@@ -138,12 +162,48 @@ export function ChatArea({ messages, currentStage, isInterviewActive, onSendMess
         {/* Transition card (inline) */}
         {transition && <TransitionCard data={transition} />}
 
+        {/* Stage evaluations in replay mode */}
+        {readOnly && stageEvaluations && stageEvaluations.length > 0 && (
+          <div className="mt-4 space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              阶段评价
+            </h3>
+            {stageEvaluations.map((ev) => (
+              <div key={ev.stage} className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/50">
+                <p className="mb-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  {ev.stage === "stage_a" ? "A - 深挖验证" : ev.stage === "stage_b" ? "B - 场景考察" : "C - 难点与反思"}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      ["技术深度", ev.technicalDepth],
+                      ["沟通表达", ev.communicationClarity],
+                      ["逻辑推理", ev.logicalReasoning],
+                      ["实战经验", ev.practicalExperience],
+                    ] as const
+                  ).map(([label, score]) => (
+                    <div key={label} className="flex items-center justify-between text-xs">
+                      <span className="text-slate-500 dark:text-slate-400">{label}</span>
+                      <span className="font-medium text-slate-700 dark:text-slate-200">{score}/10</span>
+                    </div>
+                  ))}
+                </div>
+                {ev.specificFeedback && (
+                  <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                    {ev.specificFeedback}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Bottom spacer */}
         <div className="h-2" />
       </div>
 
       {/* Timer bar + Input */}
-      {isInterviewActive && (
+      {isInterviewActive && !readOnly && (
         <div className="border-t border-slate-100 bg-surface-raised px-4 pb-4 pt-2 sm:px-6 dark:border-slate-800">
           {/* Timer */}
           <div className="mb-2">
@@ -267,6 +327,10 @@ function MessageBubble({ message, index }: { message: InterviewMessage; index: n
         <p className="whitespace-pre-wrap text-slate-700 dark:text-slate-200">
           {message.content}
         </p>
+        {/* Pipeline insight */}
+        {isInterviewer && message.questionMeta && (
+          <QuestionInsight meta={message.questionMeta} stage={message.stage} />
+        )}
       </div>
     </motion.div>
   );
