@@ -1,10 +1,21 @@
 from __future__ import annotations
 
-from src.context.static import build_resume_context
+import logging
+import re
+
+from src.context.static import build_jd_context, build_resume_context
 from src.context.window import get_stage_aware_window
 from src.llm.client import LLMClient
 from src.models.state import InterviewMessage, InterviewState, StageEnum
 from src.prompts import loader
+
+logger = logging.getLogger(__name__)
+
+# Numbered/bulleted sub-questions ending with a question mark (？ or ?)
+_NUMBERED_Q_RE = re.compile(
+    r"(?:^|\n)\s*(?:\d+[.、)）]|[-•])\s*.*[？?]\s*$",
+    re.MULTILINE,
+)
 
 FOCUS_LABELS = {
     "architecture": "系统架构设计",
@@ -25,6 +36,25 @@ STAGE_TEMPLATES = {
 }
 
 
+def _check_output_quality(
+    content: str, finish_reason: str | None
+) -> tuple[str, str] | None:
+    """Return ``(tag, retry_instruction)`` if the output needs a redo, else *None*."""
+    if finish_reason == "length":
+        return (
+            "truncated",
+            "你的输出被截断了。请用一句话（不超过80字）重新提出你的问题。"
+            "不要重复之前的铺垫和分析，只输出问题本身。",
+        )
+    if len(_NUMBERED_Q_RE.findall(content)) >= 2:
+        return (
+            "multi-question",
+            "你刚才的输出包含了多个编号子问题，违反了「每次只问一个问题」的规则。"
+            "请只保留其中最关键的一个问题，用一句话重新提问。",
+        )
+    return None
+
+
 def interviewer_node(state: InterviewState) -> dict:
     """Agent A: strict interviewer. Generates the next question."""
     client = LLMClient(agent_name="interviewer")
@@ -41,6 +71,7 @@ def interviewer_node(state: InterviewState) -> dict:
         breadth = orch_eval.get("coverage_breadth", 5)
         depth = orch_eval.get("depth_saturation", 5)
         diminishing = orch_eval.get("diminishing_returns", 5)
+        consecutive_l3 = orch_eval.get("consecutive_l3_turns", 0)
         hints = []
         if breadth < 5:
             hints.append("覆盖广度不足，请展开新话题方向。")
@@ -48,7 +79,34 @@ def interviewer_node(state: InterviewState) -> dict:
             hints.append("当前话题深度已饱和，请切换到新的技术点。")
         if diminishing > 6:
             hints.append("候选人回答质量在下降，尝试换一个角度或难度。")
+
+        # Hard rule: force topic switch after 3+ consecutive L3 turns
+        if consecutive_l3 >= 3:
+            hints.append(
+                "⚠️ 强制指令：你已在 L3 层级连续追问 %d 轮，候选人的能力边界已清晰。"
+                "你必须立即切换到一个全新的技术话题，不得继续在当前话题上追问。" % consecutive_l3
+            )
+
+        # Detect topic tunneling: only 1 topic covered after 5+ turns
+        stage_topics = state.get("topics_covered", {}).get(
+            state["current_stage"].value, {}
+        )
+        stage_turn = state.get("stage_turn_count", 0)
+        if stage_turn >= 5 and len(stage_topics) <= 1:
+            hints.append(
+                "⚠️ 话题隧道警告：本阶段已进行 %d 轮但仅覆盖 %d 个话题。"
+                "你必须切换到候选人简历中的其他技术点。" % (stage_turn, len(stage_topics))
+            )
+
         orchestrator_hint = " ".join(hints)
+
+    # Extract probing level from last orchestrator evaluation
+    current_probing_level = orch_eval.get("probing_level", 0) if orch_eval else 0
+    last_question_intent = orch_eval.get("question_intent", "") if orch_eval else ""
+
+    # Build JD context
+    jd_text = state.get("jd_text", "")
+    jd_context = build_jd_context(jd_text) if jd_text else ""
 
     # Build system prompt
     system_prompt = loader.render(
@@ -64,14 +122,34 @@ def interviewer_node(state: InterviewState) -> dict:
         historical_topics=state.get("examined_topics", []),
         orchestrator_hint=orchestrator_hint,
         stage_turn_count=state.get("stage_turn_count", 0),
+        current_probing_level=current_probing_level,
+        last_question_intent=last_question_intent,
+        jd_context=jd_context,
+        project_theme=state.get("project_theme", False),
     )
 
     # Build message history from stage-aware sliding window
     window = get_stage_aware_window(state.get("messages", []), current_stage)
+    if not window:
+        # First question: Anthropic requires at least one user message
+        window = [{"role": "user", "content": "请开始面试。"}]
     messages = [{"role": "system", "content": system_prompt}, *window]
 
     content = client.complete(messages)
     assert isinstance(content, str)
+
+    # Post-processing: retry on truncation or multi-question stacking
+    retry_reason = _check_output_quality(content, client.last_finish_reason)
+    if retry_reason:
+        logger.info("Interviewer output rejected (%s), retrying", retry_reason[0])
+        retry_messages = [
+            *messages,
+            {"role": "assistant", "content": content},
+            {"role": "user", "content": retry_reason[1]},
+        ]
+        retried = client.complete(retry_messages)
+        assert isinstance(retried, str)
+        content = retried
 
     new_msg = InterviewMessage(
         role="interviewer",

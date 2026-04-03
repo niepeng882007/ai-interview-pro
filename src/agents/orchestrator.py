@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 
-from src.context.static import build_resume_context
+from src.context.static import build_jd_context, build_resume_context
 from src.context.window import get_sliding_window, get_stage_messages
 from src.llm.client import LLMClient
 from src.models.evaluation import OverallScore, StageEvaluation
@@ -43,6 +43,8 @@ def orchestrator_node(state: InterviewState) -> dict:
             {"role": m["role"], "content": m["content"]} for m in window
         ],
         window_size=len(window),
+        project_theme=state.get("project_theme", False),
+        entry_project=state.get("entry_project", ""),
     )
 
     messages = [
@@ -61,8 +63,9 @@ def orchestrator_node(state: InterviewState) -> dict:
 
     should_transition = result.get("should_transition", False)
 
-    # Enforce hard floors/ceilings
-    if stage_turn_count < 3:
+    # Enforce hard floors/ceilings (Stage B requires minimum 5 turns)
+    min_turns = 5 if current_stage == StageEnum.STAGE_B else 3
+    if stage_turn_count < min_turns:
         should_transition = False
     elif stage_turn_count >= 10:
         should_transition = True
@@ -93,6 +96,7 @@ def orchestrator_node(state: InterviewState) -> dict:
         "reasoning": result.get("reasoning", ""),
         "probing_level": result.get("probing_level", 0),
         "question_intent": result.get("question_intent", ""),
+        "consecutive_l3_turns": result.get("consecutive_l3_turns", 0),
     }
 
     return {
@@ -121,19 +125,38 @@ def stage_transition_node(state: InterviewState) -> dict:
         state["resume"], state["entry_project"]
     )
 
+    # Build prior scores from existing stage evaluations for inverse-growth check
+    prior_scores = {}
+    for prev_summary in state.get("stage_summaries", []):
+        stage_key = prev_summary.get("stage")
+        if stage_key and stage_key in [s.value for s in StageEnum]:
+            label = STAGE_LABELS.get(StageEnum(stage_key), stage_key)
+            # Find matching evaluation from state
+            prev_eval = state.get("stage_evaluations", {}).get(stage_key, {})
+            if prev_eval:
+                prior_scores[label] = {
+                    "technical_depth": prev_eval.get("technical_depth", "N/A"),
+                    "communication_clarity": prev_eval.get("communication_clarity", "N/A"),
+                    "logical_reasoning": prev_eval.get("logical_reasoning", "N/A"),
+                    "practical_experience": prev_eval.get("practical_experience", "N/A"),
+                }
+
     # Generate summary
     system_prompt = loader.render(
         "orchestrator_summary.j2",
         completed_stage_label=STAGE_LABELS.get(current_stage, str(current_stage)),
         stage_conversation=stage_conversation,
         resume_context=resume_context,
+        prior_scores=prior_scores,
+        project_theme=state.get("project_theme", False),
+        entry_project=state.get("entry_project", ""),
     )
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": "请生成该阶段的评估摘要。"},
     ]
 
-    raw = client.complete(messages, json_mode=True)
+    raw = client.complete(messages, json_mode=True, max_tokens=2048)
     assert isinstance(raw, str)
 
     try:
@@ -180,11 +203,16 @@ def stage_transition_node(state: InterviewState) -> dict:
     summaries = list(state.get("stage_summaries", []))
     summaries.append(stage_summary.model_dump())
 
+    # Accumulate evaluations keyed by stage for cross-stage score comparison
+    all_evals = dict(state.get("stage_evaluations", {}))
+    all_evals[current_stage.value] = stage_eval.model_dump()
+
     return {
         "current_stage": next_stage,
         "stage_turn_count": 0,
         "stage_summaries": summaries,
         "stage_evaluation": stage_eval.model_dump(),
+        "stage_evaluations": all_evals,
         "should_transition": False,
         "interview_finished": interview_finished,
     }
@@ -198,11 +226,17 @@ def final_summary_node(state: InterviewState) -> dict:
         state["resume"], state["entry_project"]
     )
 
+    jd_text = state.get("jd_text", "")
+    jd_context = build_jd_context(jd_text) if jd_text else ""
+
     system_prompt = loader.render(
         "orchestrator_final.j2",
         stage_summaries=state.get("stage_summaries", []),
         target_role=state["resume"].get("target_role", ""),
         resume_context=resume_context,
+        jd_context=jd_context,
+        project_theme=state.get("project_theme", False),
+        entry_project=state.get("entry_project", ""),
     )
 
     messages = [
@@ -210,5 +244,5 @@ def final_summary_node(state: InterviewState) -> dict:
         {"role": "user", "content": "请生成最终评估报告。"},
     ]
 
-    overall = client.complete_structured(messages, OverallScore)
+    overall = client.complete_structured(messages, OverallScore, max_tokens=4096)
     return {"final_evaluation": overall.model_dump()}

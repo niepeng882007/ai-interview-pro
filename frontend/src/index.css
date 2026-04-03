@@ -136,3 +136,11 @@
   border-left: 3px solid var(--coach-accent);
   background: var(--coach-surface);
 }
+
+/* ===== Markdown content ===== */
+.markdown-content > :first-child {
+  margin-top: 0;
+}
+.markdown-content > :last-child {
+  margin-bottom: 0;
+}

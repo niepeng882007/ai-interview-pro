@@ -58,6 +58,9 @@ class InterviewState(TypedDict):
     resume: dict
     entry_project: str
     focus_area: FocusArea
+    jd_text: str
+    jd_title: str
+    project_theme: bool  # True = user selected a specific project for deep-dive
 
     # Context & memory
     stage_summaries: list[dict]
@@ -73,5 +76,6 @@ class InterviewState(TypedDict):
     last_interviewer_message: str
     last_help_response: dict | None
     stage_evaluation: dict | None
+    stage_evaluations: dict  # {"stage_a": {...scores...}, "stage_b": {...}}
     final_evaluation: dict | None
     last_orchestrator_eval: dict | None  # transition dimension scores

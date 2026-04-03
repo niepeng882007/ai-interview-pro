@@ -70,6 +70,8 @@ interface AppState {
   finalEvaluation: FinalEvaluation | null;
   pendingTransition: TransitionData | null;
   interviewFinished: boolean;
+  jdTitle: string;
+  projectTheme: boolean;
 }
 
 const EMPTY: AppState = {
@@ -86,6 +88,8 @@ const EMPTY: AppState = {
   finalEvaluation: null,
   pendingTransition: null,
   interviewFinished: false,
+  jdTitle: "",
+  projectTheme: false,
 };
 
 function applyResponse(resp: InterviewResponse): AppState {
@@ -103,12 +107,15 @@ function applyResponse(resp: InterviewResponse): AppState {
     finalEvaluation: resp.finalEvaluation as unknown as FinalEvaluation | null,
     pendingTransition: resp.pendingTransition ? mapTransition(resp.pendingTransition) : null,
     interviewFinished: resp.interviewFinished,
+    jdTitle: resp.jdTitle || "",
+    projectTheme: resp.projectTheme || false,
   };
 }
 
 type View = "idle" | "active" | "finished" | "replay";
 
 const RESUME_STORAGE_KEY = "ai-interview-pro:resume";
+const JD_STORAGE_KEY = "ai-interview-pro:jd";
 
 // ---------------------------------------------------------------------------
 // Root component
@@ -121,11 +128,27 @@ export default function App() {
   const [isThinking, setIsThinking] = useState(false);
   const [isCoachLoading, setIsCoachLoading] = useState(false);
   const [helpFresh, setHelpFresh] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const resumeRef = useRef<Record<string, unknown> | null>(null);
+  const jdRef = useRef<string>("");
   const [replayData, setReplayData] = useState<ReplayResponse | null>(null);
+  const [projects, setProjects] = useState<string[]>(() => {
+    try {
+      const cached = localStorage.getItem(RESUME_STORAGE_KEY);
+      if (cached) {
+        const resume = JSON.parse(cached);
+        const exps = resume.work_experience as { projects?: { name: string }[] }[] | undefined;
+        if (Array.isArray(exps)) {
+          return exps.flatMap((exp) => (exp.projects || []).map((p) => p.name));
+        }
+      }
+    } catch { /* ignore */ }
+    return [];
+  });
+  const [selectedProject, setSelectedProject] = useState<string | null>(null);
 
-  // -- Load cached resume on mount --
+  // -- Load cached resume & JD on mount --
   const [resumeLoaded, setResumeLoaded] = useState(() => {
     try {
       const cached = localStorage.getItem(RESUME_STORAGE_KEY);
@@ -134,6 +157,17 @@ export default function App() {
         return true;
       }
     } catch { /* ignore corrupt data */ }
+    return false;
+  });
+
+  const [jdLoaded, setJdLoaded] = useState(() => {
+    try {
+      const cached = localStorage.getItem(JD_STORAGE_KEY);
+      if (cached) {
+        jdRef.current = cached;
+        return true;
+      }
+    } catch { /* ignore */ }
     return false;
   });
 
@@ -147,6 +181,8 @@ export default function App() {
         resumeRef.current = parsed;
         localStorage.setItem(RESUME_STORAGE_KEY, JSON.stringify(parsed));
         setResumeLoaded(true);
+        setProjects(result.projects || []);
+        setSelectedProject(null);
       }
       return result;
     } catch (e) {
@@ -161,20 +197,43 @@ export default function App() {
     resumeRef.current = null;
     localStorage.removeItem(RESUME_STORAGE_KEY);
     setResumeLoaded(false);
+    setProjects([]);
+    setSelectedProject(null);
+  }, []);
+
+  // -- Save JD --
+  const handleSaveJd = useCallback((text: string) => {
+    jdRef.current = text;
+    localStorage.setItem(JD_STORAGE_KEY, text);
+    setJdLoaded(true);
+  }, []);
+
+  // -- Clear JD --
+  const handleClearJd = useCallback(() => {
+    jdRef.current = "";
+    localStorage.removeItem(JD_STORAGE_KEY);
+    setJdLoaded(false);
   }, []);
 
   // -- Start interview --
   const handleStartInterview = useCallback(async () => {
     if (!resumeRef.current) return;
     setError(null);
+    setIsStarting(true);
     try {
-      const resp = await startInterview(resumeRef.current);
+      const resp = await startInterview(
+        resumeRef.current,
+        jdRef.current || undefined,
+        selectedProject || undefined,
+      );
       setState(applyResponse(resp));
       setView("active");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setIsStarting(false);
     }
-  }, []);
+  }, [selectedProject]);
 
   // -- Send message --
   const handleSendMessage = useCallback(
@@ -256,10 +315,17 @@ export default function App() {
         onStartInterview={handleStartInterview}
         onValidateResume={handleValidateResume}
         onClearResume={handleClearResume}
+        onSaveJd={handleSaveJd}
+        onClearJd={handleClearJd}
+        jdLoaded={jdLoaded}
+        jdText={jdRef.current}
         onViewReplay={handleViewReplay}
         isActive={view === "active" || view === "finished"}
         resumeName={resumeRef.current?.name as string | undefined}
         resumeLoaded={resumeLoaded || !!resumeRef.current}
+        projects={projects}
+        selectedProject={selectedProject}
+        onSelectProject={setSelectedProject}
       />
 
       {/* Main area */}
@@ -307,6 +373,7 @@ export default function App() {
               <IdleView
                 onStart={handleStartInterview}
                 hasResume={resumeLoaded || !!resumeRef.current}
+                isStarting={isStarting}
               />
             )}
 
@@ -395,7 +462,7 @@ export default function App() {
   );
 }
 
-function IdleView({ onStart, hasResume }: { onStart: () => void; hasResume: boolean }) {
+function IdleView({ onStart, hasResume, isStarting }: { onStart: () => void; hasResume: boolean; isStarting: boolean }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-6 p-8 text-center">
       <div className="rounded-3xl bg-gradient-to-br from-coral/10 to-interview/10 p-8 dark:from-coral/5 dark:to-interview/5">
@@ -407,7 +474,22 @@ function IdleView({ onStart, hasResume }: { onStart: () => void; hasResume: bool
           随时待命的私密教练，帮你发现真实水平。
         </p>
       </div>
-      {hasResume ? (
+      {isStarting ? (
+        <div className="flex flex-col items-center gap-4">
+          <div className="flex items-center gap-3 rounded-2xl bg-gradient-to-r from-coral/10 to-interview/10 px-8 py-4 dark:from-coral/5 dark:to-interview/5">
+            <svg className="h-5 w-5 animate-spin text-coral" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+            </svg>
+            <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+              面试官正在准备中...
+            </span>
+          </div>
+          <p className="text-xs text-slate-400 dark:text-slate-500">
+            正在分析简历并生成面试策略，请稍候
+          </p>
+        </div>
+      ) : hasResume ? (
         <button
           onClick={onStart}
           className="flex items-center gap-2 rounded-2xl bg-gradient-to-r from-coral to-coral-dark

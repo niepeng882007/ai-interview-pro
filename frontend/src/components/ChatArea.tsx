@@ -1,7 +1,9 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, Send, User, Zap } from "lucide-react";
+import { ArrowLeft, Languages, Send, User, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { translateMessage } from "../api";
 import type { InterviewMessage, Stage, StageEvaluation } from "../types";
+import { Markdown } from "./Markdown";
 import { QuestionInsight } from "./QuestionInsight";
 import { TransitionCard } from "./TransitionCard";
 
@@ -68,6 +70,39 @@ export function ChatArea({ messages, currentStage, isInterviewActive, onSendMess
   const [timerStart, setTimerStart] = useState(() => Date.now());
   const [timer, setTimer] = useState<TimerState>({ elapsed: 0, level: "normal", text: "" });
 
+  // Translation state: cache stores results, visible controls toggle
+  const [translationCache, setTranslationCache] = useState<Map<number, string>>(new Map());
+  const [visibleTranslations, setVisibleTranslations] = useState<Set<number>>(new Set());
+  const [translatingIdx, setTranslatingIdx] = useState<Set<number>>(new Set());
+
+  const handleTranslate = async (index: number, text: string) => {
+    if (translationCache.has(index)) {
+      setVisibleTranslations((prev) => {
+        const next = new Set(prev);
+        if (next.has(index)) next.delete(index);
+        else next.add(index);
+        return next;
+      });
+      return;
+    }
+    const cjkRatio = (text.match(/[\u4e00-\u9fff]/g) || []).length / text.length;
+    const targetLang = cjkRatio > 0.3 ? "en" : ("zh" as const);
+    setTranslatingIdx((prev) => new Set(prev).add(index));
+    try {
+      const { translatedText } = await translateMessage(text, targetLang);
+      setTranslationCache((prev) => new Map(prev).set(index, translatedText));
+      setVisibleTranslations((prev) => new Set(prev).add(index));
+    } catch {
+      /* ignore */
+    } finally {
+      setTranslatingIdx((prev) => {
+        const next = new Set(prev);
+        next.delete(index);
+        return next;
+      });
+    }
+  };
+
   // Reset timer when new interviewer message arrives
   const lastInterviewerIdx = messages.findLastIndex((m) => m.role === "interviewer");
   useEffect(() => {
@@ -125,7 +160,15 @@ export function ChatArea({ messages, currentStage, isInterviewActive, onSendMess
 
         <AnimatePresence initial={false}>
           {messages.map((msg, i) => (
-            <MessageBubble key={i} message={msg} index={i} />
+            <MessageBubble
+              key={i}
+              message={msg}
+              index={i}
+              translation={visibleTranslations.has(i) ? translationCache.get(i) : undefined}
+              isTranslating={translatingIdx.has(i)}
+              hasTranslation={translationCache.has(i)}
+              onTranslate={() => handleTranslate(i, msg.content)}
+            />
           ))}
         </AnimatePresence>
 
@@ -189,9 +232,11 @@ export function ChatArea({ messages, currentStage, isInterviewActive, onSendMess
                   ))}
                 </div>
                 {ev.specificFeedback && (
-                  <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                    {ev.specificFeedback}
-                  </p>
+                  <div className="mt-2">
+                    <Markdown className="text-xs text-slate-500 dark:text-slate-400">
+                      {ev.specificFeedback}
+                    </Markdown>
+                  </div>
                 )}
               </div>
             ))}
@@ -262,7 +307,21 @@ export function ChatArea({ messages, currentStage, isInterviewActive, onSendMess
   );
 }
 
-function MessageBubble({ message, index }: { message: InterviewMessage; index: number }) {
+function MessageBubble({
+  message,
+  index,
+  translation,
+  isTranslating,
+  hasTranslation,
+  onTranslate,
+}: {
+  message: InterviewMessage;
+  index: number;
+  translation?: string;
+  isTranslating: boolean;
+  hasTranslation: boolean;
+  onTranslate: () => void;
+}) {
   const isInterviewer = message.role === "interviewer";
   const isCandidate = message.role === "candidate";
 
@@ -324,9 +383,52 @@ function MessageBubble({ message, index }: { message: InterviewMessage; index: n
           )}
         </p>
         {/* Content */}
-        <p className="whitespace-pre-wrap text-slate-700 dark:text-slate-200">
+        <Markdown className="text-slate-700 dark:text-slate-200">
           {message.content}
-        </p>
+        </Markdown>
+
+        {/* Translate button */}
+        <div className="mt-1.5 flex items-center">
+          <button
+            onClick={onTranslate}
+            disabled={isTranslating}
+            className="flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[11px]
+              text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600
+              disabled:opacity-50 dark:hover:bg-slate-700/50 dark:hover:text-slate-300"
+          >
+            {isTranslating ? (
+              <motion.div
+                className="h-3 w-3 rounded-full border border-slate-300 border-t-slate-500 dark:border-slate-600 dark:border-t-slate-400"
+                animate={{ rotate: 360 }}
+                transition={{ duration: 0.8, repeat: Infinity, ease: "linear" }}
+              />
+            ) : (
+              <Languages size={12} />
+            )}
+            {translation ? "隐藏翻译" : hasTranslation ? "显示翻译" : "翻译"}
+          </button>
+        </div>
+
+        {/* Translation result */}
+        <AnimatePresence>
+          {translation && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.2 }}
+              className="mt-2 overflow-hidden border-t border-slate-200/60 pt-2 dark:border-slate-700/40"
+            >
+              <p className="mb-0.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                译文
+              </p>
+              <Markdown className="text-slate-600 dark:text-slate-300">
+                {translation}
+              </Markdown>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Pipeline insight */}
         {isInterviewer && message.questionMeta && (
           <QuestionInsight meta={message.questionMeta} stage={message.stage} />

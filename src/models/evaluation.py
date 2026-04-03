@@ -23,3 +23,4 @@ class OverallScore(BaseModel):
     recommendation: str  # STRONG_HIRE | HIRE | LEAN_HIRE | LEAN_NO_HIRE | NO_HIRE
     detailed_feedback: str
     suggested_follow_up_topics: list[str]
+    jd_match_analysis: str = ""

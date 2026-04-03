@@ -32,6 +32,8 @@ interface SidebarState {
   focusArea: string;
   topicsCovered: Record<string, Record<string, string[]>>;
   stageSummaries: { stage: string; keyFindings: string[]; topicsAssessed: string[] }[];
+  jdTitle?: string;
+  projectTheme?: boolean;
 }
 
 const STAGE_LABELS: Record<Stage, string> = {
@@ -48,18 +50,27 @@ interface Props {
   onStartInterview: () => void;
   onValidateResume: (json: string) => Promise<ValidateResult>;
   onClearResume: () => void;
+  onSaveJd: (text: string) => void;
+  onClearJd: () => void;
+  jdLoaded?: boolean;
+  jdText?: string;
   onViewReplay: (sessionId: string) => void;
   isActive: boolean;
   resumeName?: string;
   resumeLoaded?: boolean;
+  projects: string[];
+  selectedProject: string | null;
+  onSelectProject: (p: string | null) => void;
 }
 
-export function Sidebar({ state, isOpen, onClose, onStartInterview, onValidateResume, onClearResume, onViewReplay, isActive, resumeName, resumeLoaded }: Props) {
+export function Sidebar({ state, isOpen, onClose, onStartInterview, onValidateResume, onClearResume, onSaveJd, onClearJd, jdLoaded, jdText, onViewReplay, isActive, resumeName, resumeLoaded, projects, selectedProject, onSelectProject }: Props) {
   const [resumeText, setResumeText] = useState("");
   const [resumeEditing, setResumeEditing] = useState(false);
   const [validationMsg, setValidationMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [validating, setValidating] = useState(false);
   const [history, setHistory] = useState<SessionHistoryItem[]>([]);
+  const [jdEditing, setJdEditing] = useState(false);
+  const [jdDraft, setJdDraft] = useState(jdText || "");
 
   const refreshHistory = () => {
     if (resumeName) {
@@ -197,6 +208,104 @@ export function Sidebar({ state, isOpen, onClose, onStartInterview, onValidateRe
 
           <hr className="my-4 border-slate-100 dark:border-slate-800" />
 
+          {/* JD section */}
+          <section>
+            <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              <FileText size={14} />
+              岗位 JD（可选）
+            </h2>
+
+            {jdLoaded && !jdEditing ? (
+              <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3 dark:border-blue-900 dark:bg-blue-950/30">
+                <p className="line-clamp-2 text-xs text-slate-600 dark:text-slate-300">
+                  {jdText?.slice(0, 80)}
+                  {(jdText?.length ?? 0) > 80 ? "..." : ""}
+                </p>
+                <div className="mt-2 flex gap-2">
+                  <button
+                    onClick={() => { setJdDraft(jdText || ""); setJdEditing(true); }}
+                    className="flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+                  >
+                    更新
+                  </button>
+                  <button
+                    onClick={() => { onClearJd(); setJdDraft(""); }}
+                    className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-500 transition-colors hover:bg-red-50 dark:border-red-900 dark:hover:bg-red-950/50"
+                  >
+                    清除
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <textarea
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-xs
+                    leading-relaxed text-slate-700 placeholder-slate-400 transition-colors
+                    focus:border-interview focus:outline-none focus:ring-2 focus:ring-interview/20
+                    dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  rows={6}
+                  placeholder="粘贴岗位 JD 纯文本（可选，面试官将根据 JD 选择关联度最高的项目）..."
+                  value={jdDraft}
+                  onChange={(e) => setJdDraft(e.target.value)}
+                />
+                <div className="mt-2 flex gap-2">
+                  <button
+                    disabled={!jdDraft.trim()}
+                    onClick={() => {
+                      onSaveJd(jdDraft.trim());
+                      setJdEditing(false);
+                    }}
+                    className="flex-1 rounded-xl bg-interview px-4 py-2 text-sm font-semibold text-white
+                      shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-50"
+                  >
+                    保存 JD
+                  </button>
+                  {jdLoaded && (
+                    <button
+                      onClick={() => setJdEditing(false)}
+                      className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-500 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+                    >
+                      取消
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </section>
+
+          {/* Project selection (only when resume loaded and interview not started) */}
+          {resumeLoaded && projects.length > 0 && !isActive && (
+            <>
+              <hr className="my-4 border-slate-100 dark:border-slate-800" />
+              <section>
+                <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  <Crosshair size={14} />
+                  项目专题（可选）
+                </h2>
+                <select
+                  value={selectedProject || ""}
+                  onChange={(e) => onSelectProject(e.target.value || null)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs
+                    text-slate-700 transition-colors focus:border-interview focus:outline-none
+                    focus:ring-2 focus:ring-interview/20 dark:border-slate-700 dark:bg-slate-900
+                    dark:text-slate-300"
+                >
+                  <option value="">自动选择（默认）</option>
+                  {projects.map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
+                </select>
+                <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-500">
+                  {selectedProject
+                    ? "专题模式：三阶段全程围绕此项目深挖"
+                    : "默认模式：自动选择项目，覆盖多项目广度"}
+                </p>
+              </section>
+            </>
+          )}
+
+          <hr className="my-4 border-slate-100 dark:border-slate-800" />
+
           {/* Interview status */}
           {isActive && state && (
             <motion.section
@@ -213,6 +322,11 @@ export function Sidebar({ state, isOpen, onClose, onStartInterview, onValidateRe
                 <span className="rounded-lg bg-interview/10 px-2.5 py-1 text-sm font-semibold text-interview">
                   {STAGE_LABELS[state.currentStage]}
                 </span>
+                {state.projectTheme && (
+                  <span className="rounded-lg bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
+                    专题模式
+                  </span>
+                )}
               </div>
 
               {/* Turn progress */}
@@ -245,6 +359,15 @@ export function Sidebar({ state, isOpen, onClose, onStartInterview, onValidateRe
 
               {/* Entry project */}
               <div className="mt-4 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
+                {state.jdTitle && (
+                  <p className="mb-1 text-xs text-slate-500 dark:text-slate-400">
+                    <FileText size={12} className="mr-1 inline" />
+                    目标职位：
+                    <span className="font-medium text-blue-600 dark:text-blue-400">
+                      {state.jdTitle}
+                    </span>
+                  </p>
+                )}
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   <BookOpen size={12} className="mr-1 inline" />
                   切入项目：
@@ -376,7 +499,9 @@ function HistoryItem({
   const [editValue, setEditValue] = useState("");
   const [confirming, setConfirming] = useState(false);
 
-  const displayLabel = session.displayName || session.startedAt?.slice(0, 16).replace("T", " ") || "—";
+  const displayLabel = session.displayName || (session.startedAt
+    ? new Date(session.startedAt.replace(" ", "T") + (session.startedAt.endsWith("Z") ? "" : "Z")).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })
+    : "—");
 
   return (
     <div className="group mb-1.5 rounded-xl border border-slate-100 p-2 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50">

@@ -33,3 +33,8 @@ def build_resume_context(resume: dict, entry_project: str | None = None) -> str:
                     lines.append(f"  - {c}")
 
     return "\n".join(lines)
+
+
+def build_jd_context(jd_text: str) -> str:
+    """Format raw JD text into a prompt section."""
+    return f"## 目标职位 JD\n\n{jd_text}"

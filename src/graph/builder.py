@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import logging
 import random
+
+from pydantic import BaseModel
 
 from src.agents.helper import helper_node
 from src.agents.interviewer import interviewer_node
@@ -9,6 +12,7 @@ from src.agents.orchestrator import (
     orchestrator_node,
     stage_transition_node,
 )
+from src.llm.client import LLMClient
 from src.models.resume import ResumeSchema
 from src.models.state import (
     FocusArea,
@@ -16,6 +20,15 @@ from src.models.state import (
     QuestionMeta,
     StageEnum,
 )
+
+logger = logging.getLogger(__name__)
+
+
+class _JDProjectSelection(BaseModel):
+    """LLM output when selecting the most JD-relevant project."""
+    entry_project: str
+    jd_title: str
+    reason: str
 
 
 def _merge(state: dict, updates: dict) -> dict:
@@ -29,11 +42,8 @@ def _merge(state: dict, updates: dict) -> dict:
     return state
 
 
-def initialize_interview(resume: dict, examined_topics: list[str] | None = None) -> dict:
-    """Create the initial interview state and run through init + first question."""
-    schema = ResumeSchema.model_validate(resume)
-
-    # Collect projects sorted by richness (highlights + challenges count)
+def _select_project_by_richness(schema: ResumeSchema) -> str:
+    """Pick entry project by richness score (highlights + challenges + tech_stack)."""
     project_scores: list[tuple[str, int]] = []
     for exp in schema.work_experience:
         for proj in exp.projects:
@@ -42,11 +52,90 @@ def initialize_interview(resume: dict, examined_topics: list[str] | None = None)
 
     if project_scores:
         project_scores.sort(key=lambda x: x[1], reverse=True)
-        # Pick from top 2 richest projects for slight variety
-        top_n = min(2, len(project_scores))
-        entry_project = random.choice([p[0] for p in project_scores[:top_n]])
+        top_n = min(3, len(project_scores))
+        return random.choice([p[0] for p in project_scores[:top_n]])
+    return "未知项目"
+
+
+def _select_project_by_jd(resume: dict, jd: str) -> _JDProjectSelection | None:
+    """Use LLM to pick the most JD-relevant project from the resume."""
+    all_projects: list[str] = []
+    schema = ResumeSchema.model_validate(resume)
+    for exp in schema.work_experience:
+        for proj in exp.projects:
+            all_projects.append(proj.name)
+
+    if not all_projects:
+        return None
+
+    project_list = "\n".join("- " + p for p in all_projects)
+    prompt = (
+        "你是一个面试策略分析器。根据以下 JD 和候选人的项目列表，选出与 JD 关联度最高的项目。\n\n"
+        f"## JD 内容\n{jd}\n\n"
+        f"## 候选人项目列表\n{project_list}\n\n"
+        "请从技能匹配、领域匹配、职责匹配三个维度综合判断，选出最相关的一个项目。\n"
+        '同时从 JD 中提取职位名称。\n'
+        '输出 JSON：{"entry_project": "项目名", "jd_title": "职位名", "reason": "选择理由"}'
+    )
+
+    try:
+        client = LLMClient(agent_name="orchestrator")
+        result = client.complete_structured(
+            [
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": "请选择最相关的项目。"},
+            ],
+            _JDProjectSelection,
+        )
+        # Validate that the selected project actually exists
+        if result.entry_project not in all_projects:
+            logger.warning(
+                "LLM selected non-existent project %r, falling back",
+                result.entry_project,
+            )
+            return None
+        return result
+    except Exception:
+        logger.exception("JD-based project selection failed, falling back to richness")
+        return None
+
+
+def initialize_interview(
+    resume: dict,
+    examined_topics: list[str] | None = None,
+    *,
+    jd: str | None = None,
+    selected_project: str | None = None,
+) -> dict:
+    """Create the initial interview state and run through init + first question."""
+    schema = ResumeSchema.model_validate(resume)
+
+    jd_title = ""
+    project_theme = False
+
+    # --- Entry project selection ---
+    if selected_project:
+        # User explicitly chose a project — validate it exists in the resume
+        all_projects = [p.name for exp in schema.work_experience for p in exp.projects]
+        if selected_project not in all_projects:
+            raise ValueError(f"所选项目「{selected_project}」不存在于简历中")
+        entry_project = selected_project
+        project_theme = True
+        # Still extract JD title if JD is provided
+        if jd:
+            selection = _select_project_by_jd(resume, jd)
+            if selection:
+                jd_title = selection.jd_title
+    elif jd:
+        selection = _select_project_by_jd(resume, jd)
+        if selection:
+            entry_project = selection.entry_project
+            jd_title = selection.jd_title
+        else:
+            # Fallback to richness-based selection
+            entry_project = _select_project_by_richness(schema)
     else:
-        entry_project = "未知项目"
+        entry_project = _select_project_by_richness(schema)
 
     # Bias focus_area by experience level
     yoe = schema.years_of_experience
@@ -64,6 +153,9 @@ def initialize_interview(resume: dict, examined_topics: list[str] | None = None)
         "resume": resume,
         "entry_project": entry_project,
         "focus_area": focus_area,
+        "jd_text": jd or "",
+        "jd_title": jd_title,
+        "project_theme": project_theme,
         "current_stage": StageEnum.STAGE_A,
         "turn_count": 0,
         "stage_turn_count": 0,
@@ -76,6 +168,7 @@ def initialize_interview(resume: dict, examined_topics: list[str] | None = None)
         "last_interviewer_message": "",
         "last_help_response": None,
         "stage_evaluation": None,
+        "stage_evaluations": {},
         "final_evaluation": None,
         "last_orchestrator_eval": None,
     }

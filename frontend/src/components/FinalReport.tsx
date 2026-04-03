@@ -2,6 +2,7 @@ import { motion } from "framer-motion";
 import { Award, ChevronDown, ChevronUp, Download, RefreshCw, ThumbsDown, ThumbsUp, TrendingUp } from "lucide-react";
 import { useState } from "react";
 import type { FinalEvaluation, Recommendation } from "../types";
+import { Markdown } from "./Markdown";
 
 const VERDICT_CONFIG: Record<Recommendation, { label: string; gradient: string; textColor: string }> = {
   STRONG_HIRE: {
@@ -40,6 +41,51 @@ const STAGE_LABELS: Record<string, string> = {
 interface Props {
   evaluation: FinalEvaluation;
   onNewInterview: () => void;
+}
+
+function exportReport(evaluation: FinalEvaluation) {
+  const verdict = VERDICT_CONFIG[evaluation.recommendation];
+  const lines: string[] = [
+    `# 面试评估报告`,
+    ``,
+    `**综合评分：${evaluation.overallRating}/10** — ${verdict.label}`,
+    ``,
+  ];
+
+  if (evaluation.stageScores.length > 0) {
+    lines.push(`## 分阶段详情`, ``);
+    for (const s of evaluation.stageScores) {
+      const label = STAGE_LABELS[s.stage] ?? s.stage;
+      lines.push(
+        `### ${label}`,
+        `- 技术深度：${s.technicalDepth}/10`,
+        `- 表达清晰：${s.communicationClarity}/10`,
+        `- 逻辑推理：${s.logicalReasoning}/10`,
+        `- 实践经验：${s.practicalExperience}/10`,
+      );
+      if (s.specificFeedback) lines.push(``, `> ${s.specificFeedback}`);
+      lines.push(``);
+    }
+  }
+
+  lines.push(`## 优势`, ``);
+  for (const s of evaluation.strengths) lines.push(`- ${s}`);
+  lines.push(``, `## 不足`, ``);
+  for (const w of evaluation.weaknesses) lines.push(`- ${w}`);
+  lines.push(``, `## 详细反馈`, ``, evaluation.detailedFeedback);
+
+  if (evaluation.suggestedFollowUpTopics.length > 0) {
+    lines.push(``, `## 建议下次深入考察`, ``);
+    for (const t of evaluation.suggestedFollowUpTopics) lines.push(`- ${t}`);
+  }
+
+  const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `面试报告_${new Date().toISOString().slice(0, 10)}.md`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 export function FinalReport({ evaluation, onNewInterview }: Props) {
@@ -143,9 +189,9 @@ export function FinalReport({ evaluation, onNewInterview }: Props) {
         <h3 className="mb-2 font-heading text-sm font-bold text-slate-800 dark:text-white">
           详细反馈
         </h3>
-        <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+        <Markdown className="text-slate-600 dark:text-slate-300">
           {evaluation.detailedFeedback}
-        </p>
+        </Markdown>
       </div>
 
       {/* Follow-up Topics */}
@@ -174,7 +220,10 @@ export function FinalReport({ evaluation, onNewInterview }: Props) {
         >
           <RefreshCw size={16} /> 开始新面试
         </button>
-        <button className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 px-5 py-3 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">
+        <button
+          onClick={() => exportReport(evaluation)}
+          className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 px-5 py-3 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+        >
           <Download size={16} /> 导出
         </button>
       </div>
@@ -225,13 +274,15 @@ function StageScoreCard({ score }: { score: FinalEvaluation["stageScores"][0] })
         </button>
       )}
       {showFeedback && score.specificFeedback && (
-        <motion.p
+        <motion.div
           initial={{ opacity: 0, height: 0 }}
           animate={{ opacity: 1, height: "auto" }}
-          className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400"
+          className="mt-2"
         >
-          {score.specificFeedback}
-        </motion.p>
+          <Markdown className="text-xs text-slate-500 dark:text-slate-400">
+            {score.specificFeedback}
+          </Markdown>
+        </motion.div>
       )}
     </div>
   );

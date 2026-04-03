@@ -116,6 +116,8 @@ def _build_response(
         "pendingTransition": _camelise(pending_transition) if pending_transition else None,
         "interviewFinished": bool(state.get("interview_finished")),
         "lastOrchestratorEval": _camelise(state.get("last_orchestrator_eval")) if state.get("last_orchestrator_eval") else None,
+        "jdTitle": state.get("jd_title", ""),
+        "projectTheme": state.get("project_theme", False),
     }
 
 
@@ -128,10 +130,17 @@ class ValidateResumeReq(BaseModel):
 
 class StartInterviewReq(BaseModel):
     resume: dict
+    jd: str | None = None
+    selected_project: str | None = None
 
 
 class TurnReq(BaseModel):
     message: str
+
+
+class TranslateReq(BaseModel):
+    text: str
+    target_lang: str = "en"
 
 
 class RenameSessionReq(BaseModel):
@@ -145,17 +154,19 @@ class RenameSessionReq(BaseModel):
 async def validate_resume(body: ValidateResumeReq) -> dict:
     try:
         schema = ResumeSchema.model_validate(body.resume)
+        projects = [p.name for exp in schema.work_experience for p in exp.projects]
         return {
             "valid": True,
             "name": schema.name,
             "targetRole": schema.target_role,
+            "projects": projects,
         }
     except Exception as e:
         return {"valid": False, "error": str(e)}
 
 
 @app.post("/api/interviews")
-async def start_interview(body: StartInterviewReq) -> dict:
+def start_interview(body: StartInterviewReq) -> dict:
     resume = body.resume
     try:
         ResumeSchema.model_validate(resume)
@@ -166,7 +177,9 @@ async def start_interview(body: StartInterviewReq) -> dict:
     examined_topics = _repo.get_all_examined_topics(resume.get("name", ""))
     _repo.create_session(session_id, resume.get("name", ""), resume.get("target_role", ""))
 
-    state = initialize_interview(resume, examined_topics)
+    state = initialize_interview(
+        resume, examined_topics, jd=body.jd, selected_project=body.selected_project,
+    )
 
     # Persist first interviewer message
     _save_new_messages(state, session_id, start_idx=0)
@@ -176,7 +189,7 @@ async def start_interview(body: StartInterviewReq) -> dict:
 
 
 @app.post("/api/interviews/{session_id}/turn")
-async def interview_turn(session_id: str, body: TurnReq) -> dict:
+def interview_turn(session_id: str, body: TurnReq) -> dict:
     state = _sessions.get(session_id)
     if not state:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -231,7 +244,7 @@ async def interview_turn(session_id: str, body: TurnReq) -> dict:
 
 
 @app.post("/api/interviews/{session_id}/help")
-async def request_help(session_id: str) -> dict:
+def request_help(session_id: str) -> dict:
     state = _sessions.get(session_id)
     if not state:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -239,6 +252,27 @@ async def request_help(session_id: str) -> dict:
     state = run_help_request(state)
     _sessions[session_id] = state
     return _build_response(session_id, state)
+
+
+@app.post("/api/translate")
+def translate_message(body: TranslateReq) -> dict:
+    from src.llm.client import LLMClient
+
+    client = LLMClient(agent_name="translator")
+    instruction = (
+        "Translate the following Chinese text to English. Output ONLY the translation, nothing else."
+        if body.target_lang == "en"
+        else "Translate the following English text to Chinese. Output ONLY the translation, nothing else."
+    )
+    try:
+        result = client.complete([
+            {"role": "system", "content": instruction},
+            {"role": "user", "content": body.text},
+        ])
+        assert isinstance(result, str)
+        return {"translatedText": result.strip()}
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Translation failed: {e}")
 
 
 @app.get("/api/sessions/{resume_name}/history")

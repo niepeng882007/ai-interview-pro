@@ -2,7 +2,11 @@
 
 ## 当前阶段：{{ current_stage_label }}
 ## 本阶段已进行轮次：{{ stage_turn_count }}
+{% if current_stage == "stage_b" %}
+## 最低轮次要求：5
+{% else %}
 ## 最低轮次要求：3
+{% endif %}
 ## 最高轮次上限：10
 
 ## 本阶段已考察话题
@@ -24,10 +28,22 @@
 2. **coverage_breadth**（覆盖广度）：当前阶段的预期考察范围覆盖得如何？
 {% if current_stage == "stage_a" %}
    预期范围：候选人的实际角色、做出的技术决策、架构推理、至少 2 个技术深挖点。
+   重要：如果面试官从未验证候选人的**个人贡献**（候选人反复使用"我们"而未被追问），coverage_breadth 不得超过 6 分。
+   重要：如果所有深挖都集中在同一个技术点（如只讨论了状态管理），coverage_breadth 不得超过 4 分。
 {% elif current_stage == "stage_b" %}
-   预期范围：至少测试了 2 个具体场景、评估了排查方法论、考察了生产环境判断力。
+{% if project_theme %}
+   预期范围：在「{{ entry_project }}」的上下文中，至少测试 2 个独立场景、评估了排查方法论、考察了生产环境判断力。
+   重要：如果独立场景数不足 2 个，coverage_breadth 不得超过 5 分，should_transition 必须为 false。
+{% else %}
+   预期范围：至少测试了 2 个独立场景、评估了排查方法论、考察了生产环境判断力。
+   重要：如果独立场景数不足 2 个，coverage_breadth 不得超过 5 分，should_transition 必须为 false。
+{% endif %}
 {% elif current_stage == "stage_c" %}
+{% if project_theme %}
+   预期范围：围绕「{{ entry_project }}」，讨论了最大挑战、重新设计思路、技术债务认知。
+{% else %}
    预期范围：讨论了最大挑战、探讨了重新设计思路、挖掘了经验教训和成长点。
+{% endif %}
 {% endif %}
 
 3. **diminishing_returns**（递减收益）：候选人的回答质量是在下降、持平还是仍在提升？
@@ -54,8 +70,16 @@
 5. **question_intent**（提问意图）：用一句简短中文描述面试官最后一个问题的目的。
    例如："验证候选人对 Redis 淘汰策略的实操经验"、"测试多约束条件下的排障思路"
 
+6. **consecutive_l3_turns**（L3 连续轮次）：面试官最近连续在 L3 层级追问了几轮？
+   - 回顾最近对话，计算面试官连续在 L3（或等效最高难度）追问的轮次数。
+   - 如果最后一个问题不是 L3，则为 0。
+
 ## 决策逻辑
+{% if current_stage == "stage_b" %}
+- 如果 stage_turn_count < 5：should_transition 必须为 false。
+{% else %}
 - 如果 stage_turn_count < 3：should_transition 必须为 false。
+{% endif %}
 - 如果 stage_turn_count >= 10：should_transition 必须为 true。
 - 其他情况：composite = depth_saturation × 0.4 + coverage_breadth × 0.3 + diminishing_returns × 0.3。如果 composite >= 7.0，should_transition = true。
 
@@ -70,7 +94,8 @@
   "reasoning": "1-2句说明",
   "new_topics_identified": ["topic:aspect"],
   "probing_level": 0,
-  "question_intent": "简短中文描述面试官最后一个问题的目的"
+  "question_intent": "简短中文描述面试官最后一个问题的目的",
+  "consecutive_l3_turns": 0
 }
 
 new_topics_identified 格式要求：

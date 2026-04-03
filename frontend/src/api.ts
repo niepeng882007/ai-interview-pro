@@ -19,6 +19,7 @@ export interface ValidateResult {
   valid: boolean;
   name?: string;
   targetRole?: string;
+  projects?: string[];
   error?: string;
 }
 
@@ -37,6 +38,8 @@ export interface InterviewResponse {
   pendingTransition: ApiTransitionData | null;
   interviewFinished: boolean;
   lastOrchestratorEval: ApiOrchestratorEval | null;
+  jdTitle?: string;
+  projectTheme?: boolean;
 }
 
 export interface ApiQuestionMeta {
@@ -139,10 +142,18 @@ export function validateResume(resume: Record<string, unknown>): Promise<Validat
   });
 }
 
-export function startInterview(resume: Record<string, unknown>): Promise<InterviewResponse> {
+export function startInterview(
+  resume: Record<string, unknown>,
+  jd?: string,
+  selectedProject?: string,
+): Promise<InterviewResponse> {
   return request("/interviews", {
     method: "POST",
-    body: JSON.stringify({ resume }),
+    body: JSON.stringify({
+      resume,
+      jd: jd || null,
+      selected_project: selectedProject || null,
+    }),
   });
 }
 
@@ -176,4 +187,14 @@ export function deleteSession(sessionId: string): Promise<{ ok: boolean }> {
 
 export function getSessionReplay(sessionId: string): Promise<ReplayResponse> {
   return request(`/sessions/${encodeURIComponent(sessionId)}/replay`);
+}
+
+export function translateMessage(
+  text: string,
+  targetLang: "en" | "zh",
+): Promise<{ translatedText: string }> {
+  return request("/translate", {
+    method: "POST",
+    body: JSON.stringify({ text, target_lang: targetLang }),
+  });
 }

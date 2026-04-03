@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { BookOpen, Key, Lightbulb, Lock, MessageCircle, Shield } from "lucide-react";
 import { useState } from "react";
 import type { HelpResponse, Stage } from "../types";
+import { Markdown } from "./Markdown";
 
 const STAGE_HINTS: Record<Stage, string> = {
   stage_a: "面试官在验证你的项目经验。别慌，把细节说清楚就好。",
@@ -82,9 +83,9 @@ export function CoachZone({ helpResponse, currentStage, isFresh, onRequestHelp, 
                     exit={{ opacity: 0 }}
                   >
                     <div className="coach-quote rounded-xl px-4 py-3">
-                      <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700 dark:text-slate-200">
+                      <Markdown className="text-slate-700 dark:text-slate-200">
                         {helpResponse.perfectAnswer}
-                      </p>
+                      </Markdown>
                     </div>
                   </motion.div>
                 )}
@@ -95,9 +96,9 @@ export function CoachZone({ helpResponse, currentStage, isFresh, onRequestHelp, 
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                   >
-                    <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                    <Markdown className="text-slate-600 dark:text-slate-300">
                       {helpResponse.analysis}
-                    </p>
+                    </Markdown>
                   </motion.div>
                 )}
                 {activeTab === 2 && (
@@ -114,9 +115,9 @@ export function CoachZone({ helpResponse, currentStage, isFresh, onRequestHelp, 
                         className="flex items-start gap-2 rounded-xl bg-white/50 px-3 py-2 dark:bg-black/10"
                       >
                         <span className="mt-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-coach" />
-                        <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                        <Markdown className="text-slate-600 dark:text-slate-300">
                           {point}
-                        </p>
+                        </Markdown>
                       </div>
                     ))}
                   </motion.div>

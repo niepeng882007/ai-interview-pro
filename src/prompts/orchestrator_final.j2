@@ -6,10 +6,19 @@
 {{ summary | tojson(indent=2) }}
 {% endfor %}
 
+{% if project_theme %}
+## 面试模式
+本次面试为「{{ entry_project }}」专题深挖模式，所有阶段围绕该项目展开。评估时应以深度而非广度为主要衡量标准。
+{% endif %}
+
 ## 候选人信息
 目标岗位：{{ target_role }}
 简历摘要：
 {{ resume_context }}
+
+{% if jd_context %}
+{{ jd_context }}
+{% endif %}
 
 ## 输出格式（仅 JSON）
 ```json
@@ -19,7 +28,8 @@
   "weaknesses": ["不足1", "不足2"],
   "recommendation": "STRONG_HIRE | HIRE | LEAN_HIRE | LEAN_NO_HIRE | NO_HIRE",
   "detailed_feedback": "综合评价，3-5 段，中文撰写。涵盖技术能力、沟通表达、工程素养、成长潜力。",
-  "suggested_follow_up_topics": ["下次面试可深入考察的话题"]
+  "suggested_follow_up_topics": ["下次面试可深入考察的话题"],
+  "jd_match_analysis": "（仅在有 JD 时填写）分析候选人技能与 JD 要求的匹配程度，指出匹配的技能和缺失的技能。无 JD 时留空字符串。"
 }
 ```
 
