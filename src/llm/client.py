@@ -15,7 +15,7 @@ from litellm.exceptions import (
 )
 from pydantic import BaseModel
 
-from src.llm.config import AGENT_MODEL_CONFIGS, DEFAULT_MODEL, ModelConfig
+from src.llm.config import AGENT_MODEL_CONFIGS, DEFAULT_MODEL, MODEL_REGISTRY, ModelConfig
 
 if TYPE_CHECKING:
     pass
@@ -28,19 +28,43 @@ _RETRYABLE = (RateLimitError, ServiceUnavailableError, APIConnectionError, Timeo
 class LLMClient:
     """Thin wrapper around litellm.completion() with per-agent model routing."""
 
-    def __init__(self, agent_name: str | None = None) -> None:
+    def __init__(
+        self,
+        agent_name: str | None = None,
+        model_override: str | None = None,
+    ) -> None:
         self._agent_name = agent_name
         config: ModelConfig | None = (
             AGENT_MODEL_CONFIGS.get(agent_name) if agent_name else None
         )
-        self.model_id = config.model_id if config else DEFAULT_MODEL
+
+        # Agent behavior params — always from agent config
         self.temperature = config.temperature if config else 0.7
         self.max_tokens = config.max_tokens if config else 2048
-        self.api_base = config.api_base if config else None
-        self.api_key = (
-            os.environ.get(config.api_key_env) if config and config.api_key_env else None
-        )
         self.timeout = config.timeout if config else 60
+
+        # Routing — override from MODEL_REGISTRY if requested
+        route = MODEL_REGISTRY.get(model_override) if model_override else None
+        if model_override and not route:
+            logger.warning(
+                "model_override '%s' not in MODEL_REGISTRY, "
+                "falling back to agent default (agent=%s)",
+                model_override, agent_name,
+            )
+        if route:
+            self.model_id = route.model_id
+            self.api_base = route.api_base
+            self.api_key = (
+                os.environ.get(route.api_key_env) if route.api_key_env else None
+            )
+        else:
+            self.model_id = config.model_id if config else DEFAULT_MODEL
+            self.api_base = config.api_base if config else None
+            self.api_key = (
+                os.environ.get(config.api_key_env)
+                if config and config.api_key_env else None
+            )
+
         self._last_finish_reason: str | None = None
 
     @property
@@ -63,6 +87,7 @@ class LLMClient:
             "max_tokens": max_tokens or self.max_tokens,
             "stream": stream,
             "timeout": self.timeout,
+            "drop_params": True,
         }
         if self.api_base:
             kwargs["api_base"] = self.api_base

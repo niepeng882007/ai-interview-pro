@@ -67,12 +67,33 @@
    - 3 = L3（认知）：评估技术债务认知与优先级思维
 {% endif %}
 
+   **L3 判定补充标准**（以下类型即使不包含"极端情况"字样，也应判定为 L3）：
+   - 问"如果规模扩大到 X，你的方案哪里撑不住？" → L3（边界/极端情况）
+   - 问"这个过程中如何处理 X 和 Y 之间的协调？" → L3（实现细节的边界）
+   - 问"跑到一半挂了/网络断了怎么恢复？" → L3（故障恢复边界）
+   - 问"这个策略有什么代价？什么情况下会出错？" → L3（方案缺陷边界）
+
+{% if probing_level_history %}
+   **历史追问层级序列**（最近 {{ probing_level_history | length }} 轮）：{{ probing_level_history | join(" → ") }}
+   请基于此序列准确计算 consecutive_l3_turns，不要仅依赖对话内容推断。
+{% endif %}
+
 5. **question_intent**（提问意图）：用一句简短中文描述面试官最后一个问题的目的。
    例如："验证候选人对 Redis 淘汰策略的实操经验"、"测试多约束条件下的排障思路"
 
 6. **consecutive_l3_turns**（L3 连续轮次）：面试官最近连续在 L3 层级追问了几轮？
    - 回顾最近对话，计算面试官连续在 L3（或等效最高难度）追问的轮次数。
    - 如果最后一个问题不是 L3，则为 0。
+
+7. **we_usage_unchallenged**（"我们"未追问）：检查候选人最近一次回答中"我们"的使用情况。
+   - 统计候选人最近一次回答中"我们"出现的次数。
+   - 检查面试官是否在下一个问题中追问了个人贡献（如包含"谁写的""你个人""你自己"等表述）。
+   - 如果候选人使用了 2 次以上"我们"且面试官未追问个人贡献，此项必须为 true，并在 reasoning 中明确标注。
+
+8. **narrative_repetition**（叙事模式重复）：检查候选人是否在重复使用相同的回答结构。
+   - 如果候选人连续 3+ 个回答都使用了"踩坑/吃亏/踩了个坑"类叙事，标注为 true。
+   - 如果候选人每个回答结尾都留下"钩子"（提及但不展开的技术点），标注为 true。
+   - 任一项为 true 时，在 reasoning 中标注"候选人叙事模式化"。
 
 ## 决策逻辑
 {% if current_stage == "stage_b" %}
@@ -95,13 +116,20 @@
   "new_topics_identified": ["topic:aspect"],
   "probing_level": 0,
   "question_intent": "简短中文描述面试官最后一个问题的目的",
-  "consecutive_l3_turns": 0
+  "consecutive_l3_turns": 0,
+  "we_usage_unchallenged": false,
+  "narrative_repetition": false
 }
 
 new_topics_identified 格式要求：
 - topic 和 aspect 均使用英文小写关键词（如 "redis:eviction_policy"，不要用中文）
 - 不要包含多余空格
 - 每个话题只出现一次，不要重复
+
+话题判定原则（严格遵守）：
+- 如果面试官的追问是对上一个回答中某个细节的深挖（如从"Sitemap生成"追问到"Stream背压"再到"Pipeline中断恢复"），这仍然属于**同一个 topic** 的不同 aspect，不是新 topic。
+- 只有当面试官**主动切换到了与上一个问题无直接技术关联的方向**时，才算新 topic。
+- 例如：sitemap → stream_backpressure → pipeline_recovery = 1 个 topic（sitemap_generation），3 个 aspects。不是 3 个独立 topics。
 ```
 
 不要在 JSON 之外输出任何内容。

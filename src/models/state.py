@@ -72,6 +72,9 @@ class InterviewState(TypedDict):
     should_transition: bool
     interview_finished: bool
 
+    # Probing level tracking
+    probing_level_history: list[int]  # per-turn probing levels for accurate L3 counting
+
     # Outputs
     last_interviewer_message: str
     last_help_response: dict | None
@@ -79,3 +82,7 @@ class InterviewState(TypedDict):
     stage_evaluations: dict  # {"stage_a": {...scores...}, "stage_b": {...}}
     final_evaluation: dict | None
     last_orchestrator_eval: dict | None  # transition dimension scores
+
+    # Model overrides (display name, empty string = use agent default)
+    interviewer_model: str
+    helper_model: str

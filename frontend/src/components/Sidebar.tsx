@@ -61,9 +61,16 @@ interface Props {
   projects: string[];
   selectedProject: string | null;
   onSelectProject: (p: string | null) => void;
+  availableModels: string[];
+  interviewerModel: string | null;
+  helperModel: string | null;
+  onSelectInterviewerModel: (m: string | null) => void;
+  onSelectHelperModel: (m: string | null) => void;
+  activeInterviewerModel?: string | null;
+  activeHelperModel?: string | null;
 }
 
-export function Sidebar({ state, isOpen, onClose, onStartInterview, onValidateResume, onClearResume, onSaveJd, onClearJd, jdLoaded, jdText, onViewReplay, isActive, resumeName, resumeLoaded, projects, selectedProject, onSelectProject }: Props) {
+export function Sidebar({ state, isOpen, onClose, onStartInterview, onValidateResume, onClearResume, onSaveJd, onClearJd, jdLoaded, jdText, onViewReplay, isActive, resumeName, resumeLoaded, projects, selectedProject, onSelectProject, availableModels, interviewerModel, helperModel, onSelectInterviewerModel, onSelectHelperModel, activeInterviewerModel, activeHelperModel }: Props) {
   const [resumeText, setResumeText] = useState("");
   const [resumeEditing, setResumeEditing] = useState(false);
   const [validationMsg, setValidationMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -304,6 +311,57 @@ export function Sidebar({ state, isOpen, onClose, onStartInterview, onValidateRe
             </>
           )}
 
+          {/* LLM model selection (only before interview starts) */}
+          {resumeLoaded && availableModels.length > 0 && !isActive && (
+            <>
+              <hr className="my-4 border-slate-100 dark:border-slate-800" />
+              <section>
+                <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  <Sparkles size={14} />
+                  LLM 模型选择（可选）
+                </h2>
+                <div className="space-y-2">
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                      面试官模型
+                    </label>
+                    <select
+                      value={interviewerModel || ""}
+                      onChange={(e) => onSelectInterviewerModel(e.target.value || null)}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs
+                        text-slate-700 transition-colors focus:border-interview focus:outline-none
+                        focus:ring-2 focus:ring-interview/20 dark:border-slate-700 dark:bg-slate-900
+                        dark:text-slate-300"
+                    >
+                      <option value="">默认</option>
+                      {availableModels.map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+                      助手模型
+                    </label>
+                    <select
+                      value={helperModel || ""}
+                      onChange={(e) => onSelectHelperModel(e.target.value || null)}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs
+                        text-slate-700 transition-colors focus:border-interview focus:outline-none
+                        focus:ring-2 focus:ring-interview/20 dark:border-slate-700 dark:bg-slate-900
+                        dark:text-slate-300"
+                    >
+                      <option value="">默认</option>
+                      {availableModels.map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </section>
+            </>
+          )}
+
           <hr className="my-4 border-slate-100 dark:border-slate-800" />
 
           {/* Interview status */}
@@ -382,6 +440,24 @@ export function Sidebar({ state, isOpen, onClose, onStartInterview, onValidateRe
                     {state.focusArea}
                   </span>
                 </p>
+                {activeInterviewerModel && (
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    <Sparkles size={12} className="mr-1 inline" />
+                    面试官：
+                    <span className="font-medium text-slate-700 dark:text-slate-200">
+                      {activeInterviewerModel}
+                    </span>
+                  </p>
+                )}
+                {activeHelperModel && (
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    <Sparkles size={12} className="mr-1 inline" />
+                    助手：
+                    <span className="font-medium text-slate-700 dark:text-slate-200">
+                      {activeHelperModel}
+                    </span>
+                  </p>
+                )}
               </div>
 
               {/* Topics explored */}

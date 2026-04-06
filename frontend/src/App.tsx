@@ -1,10 +1,11 @@
 import { AnimatePresence } from "framer-motion";
 import { Menu } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type ApiTransitionData,
   type InterviewResponse,
   type ReplayResponse,
+  getAvailableModels,
   getSessionReplay,
   requestHelp,
   sendTurn,
@@ -72,6 +73,8 @@ interface AppState {
   interviewFinished: boolean;
   jdTitle: string;
   projectTheme: boolean;
+  interviewerModel: string | null;
+  helperModel: string | null;
 }
 
 const EMPTY: AppState = {
@@ -90,6 +93,8 @@ const EMPTY: AppState = {
   interviewFinished: false,
   jdTitle: "",
   projectTheme: false,
+  interviewerModel: null,
+  helperModel: null,
 };
 
 function applyResponse(resp: InterviewResponse): AppState {
@@ -109,6 +114,8 @@ function applyResponse(resp: InterviewResponse): AppState {
     interviewFinished: resp.interviewFinished,
     jdTitle: resp.jdTitle || "",
     projectTheme: resp.projectTheme || false,
+    interviewerModel: resp.interviewerModel || null,
+    helperModel: resp.helperModel || null,
   };
 }
 
@@ -147,6 +154,9 @@ export default function App() {
     return [];
   });
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
+  const [availableModels, setAvailableModels] = useState<string[]>([]);
+  const [interviewerModel, setInterviewerModel] = useState<string | null>(null);
+  const [helperModel, setHelperModel] = useState<string | null>(null);
 
   // -- Load cached resume & JD on mount --
   const [resumeLoaded, setResumeLoaded] = useState(() => {
@@ -170,6 +180,13 @@ export default function App() {
     } catch { /* ignore */ }
     return false;
   });
+
+  // -- Fetch available models on mount --
+  useEffect(() => {
+    getAvailableModels()
+      .then((resp) => setAvailableModels(resp.models))
+      .catch(() => {/* non-critical */});
+  }, []);
 
   // -- Validate resume --
   const handleValidateResume = useCallback(async (jsonStr: string) => {
@@ -225,6 +242,8 @@ export default function App() {
         resumeRef.current,
         jdRef.current || undefined,
         selectedProject || undefined,
+        interviewerModel || undefined,
+        helperModel || undefined,
       );
       setState(applyResponse(resp));
       setView("active");
@@ -233,7 +252,7 @@ export default function App() {
     } finally {
       setIsStarting(false);
     }
-  }, [selectedProject]);
+  }, [selectedProject, interviewerModel, helperModel]);
 
   // -- Send message --
   const handleSendMessage = useCallback(
@@ -326,6 +345,13 @@ export default function App() {
         projects={projects}
         selectedProject={selectedProject}
         onSelectProject={setSelectedProject}
+        availableModels={availableModels}
+        interviewerModel={interviewerModel}
+        helperModel={helperModel}
+        onSelectInterviewerModel={setInterviewerModel}
+        onSelectHelperModel={setHelperModel}
+        activeInterviewerModel={state.interviewerModel}
+        activeHelperModel={state.helperModel}
       />
 
       {/* Main area */}

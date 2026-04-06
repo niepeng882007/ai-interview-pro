@@ -19,7 +19,10 @@ def helper_node(state: InterviewState) -> dict:
     Output is side-channel only — NOT appended to messages.
     Agent A never sees this.
     """
-    client = LLMClient(agent_name="helper")
+    client = LLMClient(
+        agent_name="helper",
+        model_override=state.get("helper_model") or None,
+    )
 
     resume_context = build_resume_context(
         state["resume"], state["entry_project"]

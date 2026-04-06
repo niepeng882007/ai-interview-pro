@@ -106,6 +106,8 @@ def initialize_interview(
     *,
     jd: str | None = None,
     selected_project: str | None = None,
+    interviewer_model: str = "",
+    helper_model: str = "",
 ) -> dict:
     """Create the initial interview state and run through init + first question."""
     schema = ResumeSchema.model_validate(resume)
@@ -171,6 +173,9 @@ def initialize_interview(
         "stage_evaluations": {},
         "final_evaluation": None,
         "last_orchestrator_eval": None,
+        "probing_level_history": [],
+        "interviewer_model": interviewer_model,
+        "helper_model": helper_model,
     }
 
     # Generate first interviewer question

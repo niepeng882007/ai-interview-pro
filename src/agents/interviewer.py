@@ -52,12 +52,24 @@ def _check_output_quality(
             "你刚才的输出包含了多个编号子问题，违反了「每次只问一个问题」的规则。"
             "请只保留其中最关键的一个问题，用一句话重新提问。",
         )
+    # Detect answer leaking in the question (rule #10)
+    _LEAK_PHRASES = ("最彻底的方案是", "正确的做法是", "你应该用", "标准做法是", "通常的解决方案是")
+    for phrase in _LEAK_PHRASES:
+        if phrase in content:
+            return (
+                "answer-leak",
+                "你的问题中包含了答案暗示（'%s'），违反了「不要替候选人给出答案」的规则。"
+                "请用开放式问题重新提问，让候选人自己说出方案。" % phrase,
+            )
     return None
 
 
 def interviewer_node(state: InterviewState) -> dict:
     """Agent A: strict interviewer. Generates the next question."""
-    client = LLMClient(agent_name="interviewer")
+    client = LLMClient(
+        agent_name="interviewer",
+        model_override=state.get("interviewer_model") or None,
+    )
 
     resume_context = build_resume_context(
         state["resume"], state["entry_project"]
@@ -85,6 +97,21 @@ def interviewer_node(state: InterviewState) -> dict:
             hints.append(
                 "⚠️ 强制指令：你已在 L3 层级连续追问 %d 轮，候选人的能力边界已清晰。"
                 "你必须立即切换到一个全新的技术话题，不得继续在当前话题上追问。" % consecutive_l3
+            )
+
+        # Hard rule: force "我们" challenge when unchallenged
+        if orch_eval.get("we_usage_unchallenged"):
+            hints.insert(0,
+                '⚠️ 最高优先级指令：候选人在上一个回答中多次使用「我们」，但你没有追问个人贡献。'
+                '你的下一个问题必须先追问个人贡献：「你说我们做了 X——这个模块具体是谁写的？」'
+                '此规则优先于任何其他追问方向。'
+            )
+
+        # Hint: narrative pattern detected
+        if orch_eval.get("narrative_repetition"):
+            hints.append(
+                "📋 提示：调度系统检测到候选人的回答呈现模式化叙事（如反复使用'踩坑'引入、"
+                "每次结尾都留钩子）。你可以直接指出这一点，或通过打断候选人的叙事节奏来测试真实性。"
             )
 
         # Detect topic tunneling: only 1 topic covered after 5+ turns

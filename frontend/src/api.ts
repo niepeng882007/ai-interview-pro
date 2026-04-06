@@ -40,6 +40,8 @@ export interface InterviewResponse {
   lastOrchestratorEval: ApiOrchestratorEval | null;
   jdTitle?: string;
   projectTheme?: boolean;
+  interviewerModel?: string | null;
+  helperModel?: string | null;
 }
 
 export interface ApiQuestionMeta {
@@ -146,6 +148,8 @@ export function startInterview(
   resume: Record<string, unknown>,
   jd?: string,
   selectedProject?: string,
+  interviewerModel?: string,
+  helperModel?: string,
 ): Promise<InterviewResponse> {
   return request("/interviews", {
     method: "POST",
@@ -153,6 +157,8 @@ export function startInterview(
       resume,
       jd: jd || null,
       selected_project: selectedProject || null,
+      interviewer_model: interviewerModel || null,
+      helper_model: helperModel || null,
     }),
   });
 }
@@ -187,6 +193,10 @@ export function deleteSession(sessionId: string): Promise<{ ok: boolean }> {
 
 export function getSessionReplay(sessionId: string): Promise<ReplayResponse> {
   return request(`/sessions/${encodeURIComponent(sessionId)}/replay`);
+}
+
+export function getAvailableModels(): Promise<{ models: string[] }> {
+  return request("/models");
 }
 
 export function translateMessage(

@@ -16,6 +16,7 @@ load_dotenv()
 
 from src.db.repository import SessionRepository
 from src.graph.builder import initialize_interview, run_help_request, run_interview_turn
+from src.llm.config import MODEL_REGISTRY
 from src.models.resume import ResumeSchema
 from src.models.state import StageEnum
 
@@ -118,6 +119,8 @@ def _build_response(
         "lastOrchestratorEval": _camelise(state.get("last_orchestrator_eval")) if state.get("last_orchestrator_eval") else None,
         "jdTitle": state.get("jd_title", ""),
         "projectTheme": state.get("project_theme", False),
+        "interviewerModel": state.get("interviewer_model") or None,
+        "helperModel": state.get("helper_model") or None,
     }
 
 
@@ -132,6 +135,8 @@ class StartInterviewReq(BaseModel):
     resume: dict
     jd: str | None = None
     selected_project: str | None = None
+    interviewer_model: str | None = None
+    helper_model: str | None = None
 
 
 class TurnReq(BaseModel):
@@ -150,6 +155,17 @@ class RenameSessionReq(BaseModel):
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
+@app.get("/api/models")
+def get_available_models() -> dict:
+    """Return models whose API keys are configured."""
+    import os as _os
+    available = [
+        name for name, route in MODEL_REGISTRY.items()
+        if not route.api_key_env or _os.environ.get(route.api_key_env)
+    ]
+    return {"models": available}
+
+
 @app.post("/api/resume/validate")
 async def validate_resume(body: ValidateResumeReq) -> dict:
     try:
@@ -178,7 +194,11 @@ def start_interview(body: StartInterviewReq) -> dict:
     _repo.create_session(session_id, resume.get("name", ""), resume.get("target_role", ""))
 
     state = initialize_interview(
-        resume, examined_topics, jd=body.jd, selected_project=body.selected_project,
+        resume, examined_topics,
+        jd=body.jd,
+        selected_project=body.selected_project,
+        interviewer_model=body.interviewer_model or "",
+        helper_model=body.helper_model or "",
     )
 
     # Persist first interviewer message

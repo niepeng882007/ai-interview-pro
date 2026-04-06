@@ -33,6 +33,8 @@ def orchestrator_node(state: InterviewState) -> dict:
 
     window = get_sliding_window(state.get("messages", []))
 
+    probing_level_history = list(state.get("probing_level_history", []))
+
     system_prompt = loader.render(
         "orchestrator_eval.j2",
         current_stage=current_stage.value,
@@ -45,6 +47,7 @@ def orchestrator_node(state: InterviewState) -> dict:
         window_size=len(window),
         project_theme=state.get("project_theme", False),
         entry_project=state.get("entry_project", ""),
+        probing_level_history=probing_level_history[-5:],  # last 5 for context
     )
 
     messages = [
@@ -88,21 +91,28 @@ def orchestrator_node(state: InterviewState) -> dict:
     updated_topics[current_stage.value] = stage_topics
 
     # Capture transition evaluation dimensions for UI transparency
+    current_probing_level = result.get("probing_level", 0)
     orchestrator_eval = {
         "depth_saturation": result.get("depth_saturation", 0),
         "coverage_breadth": result.get("coverage_breadth", 0),
         "diminishing_returns": result.get("diminishing_returns", 0),
         "composite_score": result.get("composite_score", 0),
         "reasoning": result.get("reasoning", ""),
-        "probing_level": result.get("probing_level", 0),
+        "probing_level": current_probing_level,
         "question_intent": result.get("question_intent", ""),
         "consecutive_l3_turns": result.get("consecutive_l3_turns", 0),
+        "we_usage_unchallenged": result.get("we_usage_unchallenged", False),
+        "narrative_repetition": result.get("narrative_repetition", False),
     }
+
+    # Append to probing level history for accurate L3 counting
+    probing_level_history.append(current_probing_level)
 
     return {
         "should_transition": should_transition,
         "topics_covered": updated_topics,
         "last_orchestrator_eval": orchestrator_eval,
+        "probing_level_history": probing_level_history,
     }
 
 
@@ -210,6 +220,7 @@ def stage_transition_node(state: InterviewState) -> dict:
     return {
         "current_stage": next_stage,
         "stage_turn_count": 0,
+        "probing_level_history": [],  # reset for new stage
         "stage_summaries": summaries,
         "stage_evaluation": stage_eval.model_dump(),
         "stage_evaluations": all_evals,
