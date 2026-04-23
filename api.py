@@ -16,6 +16,7 @@ load_dotenv()
 
 from src.db.repository import SessionRepository
 from src.graph.builder import initialize_interview, run_help_request, run_interview_turn
+from src.llm.client import StructuredOutputError
 from src.llm.config import MODEL_REGISTRY
 from src.models.resume import ResumeSchema
 from src.models.state import StageEnum
@@ -217,7 +218,10 @@ def interview_turn(session_id: str, body: TurnReq) -> dict:
     msg_count_before = len(state.get("messages", []))
     stage_before = state.get("current_stage")
 
-    state = run_interview_turn(state, body.message)
+    try:
+        state = run_interview_turn(state, body.message)
+    except StructuredOutputError as e:
+        raise HTTPException(status_code=502, detail=f"Interview generation failed: {e}") from e
 
     _save_new_messages(state, session_id, start_idx=msg_count_before)
 
@@ -269,7 +273,10 @@ def request_help(session_id: str) -> dict:
     if not state:
         raise HTTPException(status_code=404, detail="Session not found")
 
-    state = run_help_request(state)
+    try:
+        state = run_help_request(state)
+    except StructuredOutputError as e:
+        raise HTTPException(status_code=502, detail=f"Help generation failed: {e}") from e
     _sessions[session_id] = state
     return _build_response(session_id, state)
 

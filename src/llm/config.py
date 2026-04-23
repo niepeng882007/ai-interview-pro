@@ -36,7 +36,7 @@ AGENT_MODEL_CONFIGS: dict[str, ModelConfig] = {
     "helper": ModelConfig(
         model_id=os.environ.get("HELPER_MODEL", "openai/gemini-3.1-pro-preview"),
         temperature=0.4,
-        max_tokens=2048,
+        max_tokens=4096,
         api_base=os.environ.get("HELPER_API_BASE", "https://api.vectorengine.ai/v1"),
         api_key_env="VECTORENGINE_API_KEY_GEMINI",
         timeout=60,

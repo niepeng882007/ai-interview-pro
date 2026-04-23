@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -23,6 +24,133 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _RETRYABLE = (RateLimitError, ServiceUnavailableError, APIConnectionError, Timeout)
+_STRUCTURED_MAX_RETRIES = 3
+_STRUCTURED_RETRY_FLOOR = 4096
+_STRUCTURED_RETRY_CEILING = 8192
+
+
+class StructuredOutputError(RuntimeError):
+    """Raised when the model repeatedly fails to return valid structured output."""
+
+    def __init__(
+        self,
+        *,
+        agent_name: str | None,
+        response_model: type[BaseModel],
+        finish_reason: str | None,
+        raw: str,
+        cause: Exception | None = None,
+    ) -> None:
+        preview = raw.strip().replace("\n", " ")[:200]
+        reason = finish_reason or "unknown"
+        message = (
+            f"Structured output validation failed for {response_model.__name__} "
+            f"(agent={agent_name or 'unknown'}, finish_reason={reason}). "
+            f"Raw preview: {preview}"
+        )
+        super().__init__(message)
+        self.__cause__ = cause
+
+
+def _normalise_json_candidate(raw: str) -> str:
+    text = raw.strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].startswith("```"):
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+
+    if text.startswith("{") and text.endswith("}"):
+        return text
+
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end != -1 and start < end:
+        return text[start : end + 1].strip()
+    return text
+
+
+def _looks_truncated_json(raw: str) -> bool:
+    text = _normalise_json_candidate(raw).rstrip()
+    return bool(text) and text.startswith("{") and (
+        not text.endswith("}") or text.count("{") > text.count("}")
+    )
+
+
+def _expand_structured_max_tokens(current: int) -> int:
+    return min(
+        max(current * 2, _STRUCTURED_RETRY_FLOOR),
+        _STRUCTURED_RETRY_CEILING,
+    )
+
+
+def _build_structured_repair_messages(
+    response_model: type[BaseModel],
+    invalid_json: str,
+    error: Exception,
+) -> list[dict[str, str]]:
+    schema_json = json.dumps(
+        response_model.model_json_schema(),
+        ensure_ascii=False,
+        indent=2,
+    )
+    return [
+        {
+            "role": "system",
+            "content": (
+                "You repair invalid JSON into valid JSON matching a target schema. "
+                "Preserve the original meaning as much as possible. "
+                "Output ONLY one JSON object and nothing else."
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                f"Target model: {response_model.__name__}\n\n"
+                f"JSON schema:\n{schema_json}\n\n"
+                f"Validation error:\n{error}\n\n"
+                "Rules:\n"
+                "- Output exactly one valid JSON object.\n"
+                "- Keep the required keys and data types from the schema.\n"
+                '- If a string value needs quotation marks inside it, escape them as \\" or replace them with Chinese quotes 「」.\n'
+                "- Do not use markdown fences.\n"
+                "- Do not add commentary.\n\n"
+                f"Invalid JSON to repair:\n{invalid_json}"
+            ),
+        },
+    ]
+
+
+def _build_structured_retry_messages(
+    base_messages: list[dict[str, str]],
+    raw: str,
+    response_model: type[BaseModel],
+    error: Exception,
+    *,
+    truncated: bool,
+) -> list[dict[str, str]]:
+    if truncated:
+        return [
+            *base_messages,
+            {"role": "assistant", "content": raw},
+            {
+                "role": "user",
+                "content": (
+                    f"Your previous response for {response_model.__name__} was truncated or malformed. "
+                    "Return ONLY one valid JSON object matching the required schema. "
+                    'If a string value needs quotation marks inside it, escape them as \\" or replace them with Chinese quotes 「」. '
+                    f"Validation error: {error}. "
+                    "Do not use markdown fences or commentary."
+                ),
+            },
+        ]
+    return _build_structured_repair_messages(
+        response_model,
+        invalid_json=_normalise_json_candidate(raw),
+        error=error,
+    )
 
 
 class LLMClient:
@@ -79,11 +207,12 @@ class LLMClient:
         json_mode: bool = False,
         stream: bool = False,
         max_tokens: int | None = None,
+        temperature: float | None = None,
     ) -> str | Iterator[str]:
         kwargs: dict = {
             "model": self.model_id,
             "messages": messages,
-            "temperature": self.temperature,
+            "temperature": self.temperature if temperature is None else temperature,
             "max_tokens": max_tokens or self.max_tokens,
             "stream": stream,
             "timeout": self.timeout,
@@ -123,26 +252,71 @@ class LLMClient:
         *,
         max_tokens: int | None = None,
     ) -> BaseModel:
-        raw = self.complete(messages, json_mode=True, max_tokens=max_tokens)
+        base_messages = list(messages)
+        attempt_max_tokens = max_tokens or self.max_tokens
+        raw = self.complete(
+            base_messages,
+            json_mode=True,
+            max_tokens=attempt_max_tokens,
+        )
         assert isinstance(raw, str)
-        try:
-            return response_model.model_validate_json(raw)
-        except Exception:
-            logger.warning("JSON parse failed (agent=%s), retrying with hint", self._agent_name)
-            messages = [
-                *messages,
-                {
-                    "role": "assistant",
-                    "content": raw,
-                },
-                {
-                    "role": "user",
-                    "content": "Your previous response was not valid JSON matching the required schema. Output ONLY the JSON object.",
-                },
-            ]
-            raw = self.complete(messages, json_mode=True, max_tokens=max_tokens)
-            assert isinstance(raw, str)
-            return response_model.model_validate_json(raw)
+        last_error: Exception | None = None
+
+        for attempt in range(_STRUCTURED_MAX_RETRIES):
+            candidate = _normalise_json_candidate(raw)
+            try:
+                return response_model.model_validate_json(candidate)
+            except Exception as exc:
+                last_error = exc
+                truncated = (
+                    self.last_finish_reason == "length"
+                    or _looks_truncated_json(raw)
+                )
+                logger.warning(
+                    "JSON parse failed (agent=%s, attempt=%d/%d, truncated=%s, max_tokens=%d): %s",
+                    self._agent_name,
+                    attempt + 1,
+                    _STRUCTURED_MAX_RETRIES,
+                    truncated,
+                    attempt_max_tokens,
+                    exc,
+                )
+                if attempt == _STRUCTURED_MAX_RETRIES - 1:
+                    break
+
+                if truncated:
+                    next_max_tokens = _expand_structured_max_tokens(attempt_max_tokens)
+                else:
+                    next_max_tokens = attempt_max_tokens
+
+                raw = self.complete(
+                    _build_structured_retry_messages(
+                        base_messages,
+                        raw,
+                        response_model,
+                        exc,
+                        truncated=truncated,
+                    ),
+                    json_mode=True,
+                    max_tokens=next_max_tokens,
+                    temperature=0,
+                )
+                assert isinstance(raw, str)
+                attempt_max_tokens = next_max_tokens
+
+        logger.error(
+            "Structured output validation failed after %d attempts (agent=%s, model=%s)",
+            _STRUCTURED_MAX_RETRIES,
+            self._agent_name,
+            self.model_id,
+        )
+        raise StructuredOutputError(
+            agent_name=self._agent_name,
+            response_model=response_model,
+            finish_reason=self.last_finish_reason,
+            raw=raw,
+            cause=last_error,
+        )
 
     @staticmethod
     def _stream_chunks(response) -> Iterator[str]:
