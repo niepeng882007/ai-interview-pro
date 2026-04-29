@@ -34,19 +34,20 @@ AGENT_MODEL_CONFIGS: dict[str, ModelConfig] = {
         timeout=120,
     ),
     "helper": ModelConfig(
-        model_id=os.environ.get("HELPER_MODEL", "openai/gemini-3.1-pro-preview"),
+        model_id=os.environ.get("HELPER_MODEL", "openai/deepseek-v4-pro"),
         temperature=0.4,
         max_tokens=4096,
         api_base=os.environ.get("HELPER_API_BASE", "https://api.vectorengine.ai/v1"),
-        api_key_env="VECTORENGINE_API_KEY_GEMINI",
+        api_key_env="VECTORENGINE_API_KEY_DEEPSEEK",
         timeout=60,
     ),
     "orchestrator": ModelConfig(
         model_id=os.environ.get("ORCHESTRATOR_MODEL",
-                                "deepseek/deepseek-chat"),
+                                "deepseek/deepseek-v4-pro"),
         temperature=0.2,
         max_tokens=1024,
-        timeout=30,
+        api_key_env="DEEPSEEK_API_KEY",
+        timeout=120,
     ),
     "translator": ModelConfig(
         model_id=os.environ.get("TRANSLATOR_MODEL", "openai/gpt-5.4-mini"),
@@ -76,6 +77,11 @@ MODEL_REGISTRY: dict[str, ModelRoute] = {
         api_base="https://api.vectorengine.ai",
         api_key_env="VECTORENGINE_API_KEY_CLAUDE",
     ),
+    "claude-opus-4-7": ModelRoute(
+        model_id="anthropic/claude-opus-4-7",
+        api_base="https://api.vectorengine.ai",
+        api_key_env="VECTORENGINE_API_KEY_CLAUDE",
+    ),
     "claude-sonnet-4-6-thinking": ModelRoute(
         model_id="anthropic/claude-sonnet-4-6-thinking",
         api_base="https://api.vectorengine.ai",
@@ -91,9 +97,19 @@ MODEL_REGISTRY: dict[str, ModelRoute] = {
         api_base="https://api.vectorengine.ai/v1",
         api_key_env="VECTORENGINE_API_KEY_OPENAI",
     ),
+    "gpt-5.5-high": ModelRoute(
+        model_id="openai/gpt-5.5-high",
+        api_base="https://api.vectorengine.ai/v1",
+        api_key_env="VECTORENGINE_API_KEY_OPENAI",
+    ),
     "deepseek-chat": ModelRoute(
         model_id="deepseek/deepseek-chat",
         api_key_env="DEEPSEEK_API_KEY",
+    ),
+    "deepseek-v4-pro": ModelRoute(
+        model_id="openai/deepseek-v4-pro",
+        api_base="https://api.vectorengine.ai/v1",
+        api_key_env="VECTORENGINE_API_KEY_DEEPSEEK",
     ),
 }
 

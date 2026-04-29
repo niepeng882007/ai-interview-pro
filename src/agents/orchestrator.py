@@ -3,6 +3,13 @@ from __future__ import annotations
 import json
 import logging
 
+from litellm.exceptions import (
+    APIConnectionError,
+    RateLimitError,
+    ServiceUnavailableError,
+    Timeout,
+)
+
 from src.context.static import build_jd_context, build_resume_context
 from src.context.window import get_sliding_window, get_stage_messages
 from src.llm.client import LLMClient
@@ -16,6 +23,13 @@ from src.models.state import (
 from src.prompts import loader
 
 logger = logging.getLogger(__name__)
+
+_ORCHESTRATOR_LLM_ERRORS = (
+    APIConnectionError,
+    RateLimitError,
+    ServiceUnavailableError,
+    Timeout,
+)
 
 STAGE_LABELS = {
     StageEnum.STAGE_A: "Stage A - 深挖验证",
@@ -55,13 +69,18 @@ def orchestrator_node(state: InterviewState) -> dict:
         {"role": "user", "content": "请评估当前阶段是否应该流转到下一阶段。"},
     ]
 
-    raw = client.complete(messages, json_mode=True)
-    assert isinstance(raw, str)
-
     try:
+        raw = client.complete(messages, json_mode=True)
+        assert isinstance(raw, str)
         result = json.loads(raw)
     except json.JSONDecodeError:
         logger.warning("Orchestrator returned invalid JSON, defaulting to no transition")
+        result = {"should_transition": False, "new_topics_identified": []}
+    except _ORCHESTRATOR_LLM_ERRORS as exc:
+        logger.warning(
+            "Orchestrator LLM call failed, defaulting to no transition: %s",
+            exc,
+        )
         result = {"should_transition": False, "new_topics_identified": []}
 
     should_transition = result.get("should_transition", False)

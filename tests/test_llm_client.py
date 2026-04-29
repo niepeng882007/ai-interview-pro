@@ -4,6 +4,63 @@ from src.llm.client import LLMClient
 from src.models.messages import HelpResponse
 
 
+def test_new_model_overrides_route_to_expected_vectorengine_keys(monkeypatch) -> None:
+    monkeypatch.setenv("VECTORENGINE_API_KEY_OPENAI", "openai-key")
+    monkeypatch.setenv("VECTORENGINE_API_KEY_CLAUDE", "claude-key")
+    monkeypatch.setenv("VECTORENGINE_API_KEY_DEEPSEEK", "deepseek-key")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "legacy-deepseek-key")
+
+    cases = [
+        (
+            "gpt-5.5-high",
+            "openai/gpt-5.5-high",
+            "https://api.vectorengine.ai/v1",
+            "openai-key",
+        ),
+        (
+            "claude-opus-4-7",
+            "anthropic/claude-opus-4-7",
+            "https://api.vectorengine.ai",
+            "claude-key",
+        ),
+        (
+            "deepseek-v4-pro",
+            "openai/deepseek-v4-pro",
+            "https://api.vectorengine.ai/v1",
+            "deepseek-key",
+        ),
+    ]
+
+    for override, model_id, api_base, api_key in cases:
+        client = LLMClient(agent_name="interviewer", model_override=override)
+
+        assert client.model_id == model_id
+        assert client.api_base == api_base
+        assert client.api_key == api_key
+
+
+def test_helper_default_routes_to_vectorengine_deepseek_v4_pro(monkeypatch) -> None:
+    monkeypatch.setenv("VECTORENGINE_API_KEY_DEEPSEEK", "deepseek-key")
+
+    client = LLMClient(agent_name="helper")
+
+    assert client.model_id == "openai/deepseek-v4-pro"
+    assert client.api_base == "https://api.vectorengine.ai/v1"
+    assert client.api_key == "deepseek-key"
+    assert client.timeout == 60
+
+
+def test_orchestrator_default_routes_to_official_deepseek_v4_pro(monkeypatch) -> None:
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "official-deepseek-key")
+
+    client = LLMClient(agent_name="orchestrator")
+
+    assert client.model_id == "deepseek/deepseek-v4-pro"
+    assert client.api_base is None
+    assert client.api_key == "official-deepseek-key"
+    assert client.timeout == 120
+
+
 def test_complete_structured_retries_with_higher_max_tokens_on_truncation(monkeypatch) -> None:
     client = LLMClient(agent_name="helper")
     calls: list[dict] = []
