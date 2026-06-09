@@ -27,6 +27,8 @@ _RETRYABLE = (RateLimitError, ServiceUnavailableError, APIConnectionError, Timeo
 _STRUCTURED_MAX_RETRIES = 3
 _STRUCTURED_RETRY_FLOOR = 4096
 _STRUCTURED_RETRY_CEILING = 8192
+_TRUTHY_ENV_VALUES = {"1", "true", "yes", "on"}
+_LITELLM_DEBUG_ENABLED = False
 
 
 class StructuredOutputError(RuntimeError):
@@ -84,6 +86,23 @@ def _expand_structured_max_tokens(current: int) -> int:
         max(current * 2, _STRUCTURED_RETRY_FLOOR),
         _STRUCTURED_RETRY_CEILING,
     )
+
+
+def _maybe_enable_litellm_debug() -> None:
+    global _LITELLM_DEBUG_ENABLED
+    if _LITELLM_DEBUG_ENABLED:
+        return
+    if os.environ.get("LITELLM_DEBUG", "").lower() not in _TRUTHY_ENV_VALUES:
+        return
+    litellm._turn_on_debug()
+    _LITELLM_DEBUG_ENABLED = True
+
+
+def _safe_error_message(exc: Exception, api_key: str | None) -> str:
+    message = str(exc)
+    if api_key:
+        message = message.replace(api_key, "<redacted>")
+    return message
 
 
 def _build_structured_repair_messages(
@@ -209,6 +228,7 @@ class LLMClient:
         max_tokens: int | None = None,
         temperature: float | None = None,
     ) -> str | Iterator[str]:
+        _maybe_enable_litellm_debug()
         kwargs: dict = {
             "model": self.model_id,
             "messages": messages,
@@ -227,8 +247,17 @@ class LLMClient:
 
         try:
             response = litellm.completion(**kwargs)
-        except _RETRYABLE:
-            logger.warning("LLM call failed (retryable, agent=%s), retrying in 1s", self._agent_name)
+        except _RETRYABLE as exc:
+            logger.warning(
+                "LLM call failed (retryable, agent=%s, model=%s, api_base=%s, "
+                "api_key_present=%s, error=%s: %s), retrying in 1s",
+                self._agent_name,
+                self.model_id,
+                self.api_base or "<provider-default>",
+                bool(self.api_key),
+                exc.__class__.__name__,
+                _safe_error_message(exc, self.api_key),
+            )
             time.sleep(1)
             response = litellm.completion(**kwargs)
 

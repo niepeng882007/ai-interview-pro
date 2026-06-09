@@ -24,3 +24,45 @@ export function useTheme() {
 
   return { theme, toggle, isDark: theme === "dark" } as const;
 }
+
+
+class LRUCache {
+  constructor(capacity) {
+    this.capacity = capacity
+    this.map = new Map()
+  }
+
+  get(key) {
+
+    const value = this.map.get(key)
+    if(typeof value === undefined) {
+      return -1
+    }
+    const {timeout, time} = value || {}
+    if(new Date() - time >= timeout) {
+      return -1
+    } 
+    this.map.set(key, {...value, time: new Date()})
+    return value.value
+  }
+
+
+  put(key, value, timeout) {
+    const val = {
+      value,
+      timeout,
+      time: new Date()
+    }
+    if(this.map.size >= this.capacity) {
+      const lastKey = [...myMap.keys()].pop();
+      this.map.delete(lastKey);
+      
+    }
+    this.map.set(key, val)
+  }
+}
+
+const cache = new LRUCache(2);
+cache.put('a', 1, 1000);
+//  * cache.put('b', 2, 1000);
+console.log(cache.get('a'));

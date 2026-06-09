@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import logging
+
+from litellm.exceptions import Timeout
+
+from src.llm import client as llm_client
 from src.llm.client import LLMClient
 from src.models.messages import HelpResponse
 
@@ -59,6 +64,77 @@ def test_orchestrator_default_routes_to_official_deepseek_v4_pro(monkeypatch) ->
     assert client.api_base is None
     assert client.api_key == "official-deepseek-key"
     assert client.timeout == 120
+
+
+def test_complete_logs_retryable_error_context_without_api_key(
+    monkeypatch,
+    caplog,
+) -> None:
+    monkeypatch.setenv("VECTORENGINE_API_KEY_GEMINI", "sk-test-secret")
+    monkeypatch.setattr(llm_client.time, "sleep", lambda _: None)
+    calls: list[dict] = []
+
+    class Message:
+        content = "ok"
+
+    class Choice:
+        finish_reason = "stop"
+        message = Message()
+
+    class Response:
+        choices = [Choice()]
+
+    def fake_completion(**kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            raise Timeout(
+                message="Request timed out with sk-test-secret.",
+                model=kwargs["model"],
+                llm_provider="openai",
+            )
+        return Response()
+
+    monkeypatch.setattr(llm_client.litellm, "completion", fake_completion)
+
+    client = LLMClient(agent_name="interviewer")
+    with caplog.at_level(logging.WARNING):
+        result = client.complete([{"role": "user", "content": "hello"}])
+
+    assert result == "ok"
+    assert len(calls) == 2
+    assert "agent=interviewer" in caplog.text
+    assert "model=openai/gemini-3.1-pro-preview" in caplog.text
+    assert "api_base=https://api.vectorengine.ai/v1" in caplog.text
+    assert "error=Timeout" in caplog.text
+    assert "sk-test-secret" not in caplog.text
+    assert "<redacted>" in caplog.text
+
+
+def test_litellm_debug_env_enables_debug_logging(monkeypatch) -> None:
+    monkeypatch.setenv("LITELLM_DEBUG", "1")
+    monkeypatch.setattr(llm_client, "_LITELLM_DEBUG_ENABLED", False)
+    debug_calls: list[bool] = []
+
+    class Message:
+        content = "ok"
+
+    class Choice:
+        finish_reason = "stop"
+        message = Message()
+
+    class Response:
+        choices = [Choice()]
+
+    monkeypatch.setattr(
+        llm_client.litellm,
+        "_turn_on_debug",
+        lambda: debug_calls.append(True),
+    )
+    monkeypatch.setattr(llm_client.litellm, "completion", lambda **kwargs: Response())
+
+    client = LLMClient(agent_name="interviewer")
+    assert client.complete([{"role": "user", "content": "hello"}]) == "ok"
+    assert debug_calls == [True]
 
 
 def test_complete_structured_retries_with_higher_max_tokens_on_truncation(monkeypatch) -> None:
